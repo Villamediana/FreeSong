@@ -292,20 +292,41 @@ class SearchScreensSmokeTest {
     }
 
     @Test
-    fun typingShowsSuggestionsAndTheLibrary() {
-        insertTrack("lib1", "Persiana Americana", genre = "Rock")
-        youTube.onSuggestions = { listOf("persiana americana", "persiana americana soda stereo", "persiana americana letra") }
+    fun typingShowsTheSongsByItselfWithoutTheSearchKey() {
+        youTube.onSearch = { q, f ->
+            SearchPage(q, f, listOf(SearchItem.Song(remoteTrack("ppppppppppp", "Persiana Americana")), SearchItem.Song(remoteTrack("ccccccccccc", "Cuando Pase el Temblor"))))
+        }
         harness.put(searchViewModel())
         harness.show { SearchScreen() }
         rule.onNode(hasSetTextAction()).performTextInput("persiana")
-        rule.waitUntil(20_000) {
-            rule.onAllNodes(hasText("persiana americana letra")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText(s(R.string.search_in_library))).fetchSemanticsNodes().isNotEmpty()
-        }
+        rule.waitUntil(20_000) { rule.onAllNodes(hasText("Cuando Pase el Temblor")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(s(R.string.search_filter_albums)).assertExists()
+        assertEquals(listOf("persiana"), youTube.searches.map { it.first })
         harness.screenshot("search_typing")
         rule.onNodeWithText("Persiana Americana").performClick()
-        rule.waitUntil(20_000) { player.plays.isNotEmpty() }
-        assertEquals("lib1", player.plays.single().tracks.single().videoId)
+        rule.waitUntil(20_000) { player.onlinePlays.isNotEmpty() }
+        assertEquals("ppppppppppp", player.onlinePlays.single().tracks.single().videoId)
+    }
+
+    private fun fieldFocused() = rule.onAllNodes(hasSetTextAction() and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun openedFromTheMagnifierTheFieldTakesTheFocusAtOnce() {
+        harness.put(searchViewModel())
+        harness.show {
+            androidx.compose.runtime.CompositionLocalProvider(com.villamediana.sound.ui.nav.LocalSearchEntrance provides com.villamediana.sound.ui.nav.SearchEntrance()) { SearchScreen() }
+        }
+        rule.waitUntil(5_000) { fieldFocused() }
+    }
+
+    @Test
+    fun backOnTheSearchPageTheKeyboardStaysDown() {
+        // Not grown from the magnifier (back from a page opened here): no focus taken.
+        harness.put(searchViewModel())
+        harness.show { SearchScreen() }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        assertEquals(false, fieldFocused())
     }
 
     @Test

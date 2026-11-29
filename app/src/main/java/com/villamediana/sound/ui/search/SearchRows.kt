@@ -218,34 +218,6 @@ fun RemoteCollectionRow(collection: RemoteCollection, onClick: () -> Unit, modif
     }
 }
 
-/** Autocomplete line: what was typed stays light, the completion is bold. */
-@Composable
-fun SuggestionRow(text: String, typed: String, onClick: () -> Unit, onFill: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = sc
-    val annotated = remember(text, typed, colors) {
-        val t = typed.trim()
-        buildAnnotatedString {
-            if (t.isNotEmpty() && text.sortKey().startsWith(t.sortKey()) && text.length >= t.length) {
-                withStyle(SpanStyle(color = colors.TextMuted)) { append(text.substring(0, t.length)) }
-                withStyle(SpanStyle(color = colors.Text, fontWeight = FontWeight.SemiBold)) { append(text.substring(t.length)) }
-            } else {
-                withStyle(SpanStyle(color = colors.Text)) { append(text) }
-            }
-        }
-    }
-    Row(
-        modifier.fillMaxWidth().height(52.dp).clickable(onClick = onClick).padding(start = Dimens.Gutter, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Search, null, tint = colors.TextFaint, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(16.dp))
-        Text(annotated, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        IconButton(onClick = onFill, modifier = Modifier.size(44.dp)) {
-            Icon(Icons.Rounded.NorthWest, stringResource(R.string.search_suggestion_fill, text), tint = colors.TextFaint, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
 /** "Abrir link do YouTube" while a link is typed in the field. */
 @Composable
 fun OpenLinkRow(onClick: () -> Unit, modifier: Modifier = Modifier) {
