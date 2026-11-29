@@ -303,9 +303,13 @@ class SearchScreensSmokeTest {
         rule.onNodeWithText(s(R.string.search_filter_albums)).assertExists()
         assertEquals(listOf("persiana"), youTube.searches.map { it.first })
         harness.screenshot("search_typing")
+        // Typing: the field has the focus (the keyboard is up)…
+        assertEquals(true, fieldFocused())
         rule.onNodeWithText("Persiana Americana").performClick()
         rule.waitUntil(20_000) { player.onlinePlays.isNotEmpty() }
         assertEquals("ppppppppppp", player.onlinePlays.single().tracks.single().videoId)
+        // …and a tap on a result puts the keyboard away (1.39.1).
+        rule.waitUntil(5_000) { !fieldFocused() }
     }
 
     private fun fieldFocused() = rule.onAllNodes(hasSetTextAction() and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().isNotEmpty()

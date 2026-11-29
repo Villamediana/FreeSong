@@ -349,7 +349,7 @@ fun SearchScreen() {
                             lookup = lookup,
                             actions = actions,
                             onTrackMore = { sheetTrack = it },
-                            onScroll = ::dismissKeyboard,
+                            hideKeyboard = ::dismissKeyboard,
                         )
                     }
                 }
@@ -703,7 +703,8 @@ private fun ResultsContent(
     lookup: DownloadLookup,
     actions: LinkActions,
     onTrackMore: (Track) -> Unit,
-    onScroll: () -> Unit,
+    /** Scrolling or using a result puts the keyboard away (the results come while typing, the keyboard up). */
+    hideKeyboard: () -> Unit,
 ) {
     val results by vm.results.collectAsStateWithLifecycle()
     val r = results
@@ -721,14 +722,14 @@ private fun ResultsContent(
         when (p) {
             Phase.Loading -> ResultsSkeleton(filter, vm.link, lookup, actions)
             Phase.Error -> if (r?.error == SearchError.Offline) {
-                OfflineResults(vm, lookup, actions, onTrackMore)
+                OfflineResults(vm, lookup, actions, onTrackMore, hideKeyboard)
             } else {
                 ErrorState(r?.error ?: SearchError.Generic, r?.errorDetail, onRetry = vm::retry, card = vm.link, lookup = lookup, actions = actions)
             }
             Phase.Empty -> CenteredList(vm.link, lookup, actions) {
                 EmptyState(Icons.Rounded.SearchOff, stringResource(R.string.search_empty_title), stringResource(R.string.search_empty_body))
             }
-            Phase.List -> if (r != null) ResultsList(vm, r, lookup, actions, onScroll)
+            Phase.List -> if (r != null) ResultsList(vm, r, lookup, actions, hideKeyboard)
         }
     }
 }
@@ -778,7 +779,7 @@ private fun ErrorState(error: SearchError, detail: String?, onRetry: () -> Unit,
 }
 
 @Composable
-private fun OfflineResults(vm: SearchViewModel, lookup: DownloadLookup, actions: LinkActions, onTrackMore: (Track) -> Unit) {
+private fun OfflineResults(vm: SearchViewModel, lookup: DownloadLookup, actions: LinkActions, onTrackMore: (Track) -> Unit, hideKeyboard: () -> Unit) {
     val local by vm.local.collectAsStateWithLifecycle()
     val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
     val navigator = navigator()
@@ -796,11 +797,11 @@ private fun OfflineResults(vm: SearchViewModel, lookup: DownloadLookup, actions:
         localSection(
             local = local,
             sourceTitle = vm.submitted.orEmpty(),
-            onPlay = vm::playLocal,
-            onTrackMore = onTrackMore,
-            onAlbum = navigator::openAlbum,
-            onArtist = navigator::openArtist,
-            onPlaylist = navigator::openPlaylist,
+            onPlay = { tracks, index, title -> hideKeyboard(); vm.playLocal(tracks, index, title) },
+            onTrackMore = { hideKeyboard(); onTrackMore(it) },
+            onAlbum = { hideKeyboard(); navigator.openAlbum(it) },
+            onArtist = { hideKeyboard(); navigator.openArtist(it) },
+            onPlaylist = { hideKeyboard(); navigator.openPlaylist(it) },
             topGap = false,
             nowPlaying = nowPlaying,
         )
@@ -808,7 +809,7 @@ private fun OfflineResults(vm: SearchViewModel, lookup: DownloadLookup, actions:
 }
 
 @Composable
-private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLookup, actions: LinkActions, onScroll: () -> Unit) {
+private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLookup, actions: LinkActions, hideKeyboard: () -> Unit) {
     val likedIds by vm.likedIds.collectAsStateWithLifecycle()
     val likeDownloads by vm.likeDownloads.collectAsStateWithLifecycle()
     val downloadWait by vm.downloadWait.collectAsStateWithLifecycle()
@@ -816,7 +817,7 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
     val haptics = LocalHapticFeedback.current
     // Fresh per search/filter, but saved: Back from an album or playlist returns to the same row.
     val listState = rememberSaveable(r.query, r.filter, saver = LazyListState.Saver) { LazyListState() }
-    HideKeyboardOnScroll(listState, onScroll)
+    HideKeyboardOnScroll(listState, hideKeyboard)
     val songs = remember(r.items) { r.items.mapNotNull { (it as? SearchItem.Song)?.track } }
     val selection = vm.selection
     val selecting = selection.isNotEmpty()
@@ -848,10 +849,12 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
                     val state = lookup.stateOf(track.videoId)
                     val selectable = state == ItemDownload.None || state is ItemDownload.Failed
                     val tap = {
+                        hideKeyboard()
                         if (SongTapAction.of(state, playOnline, online) == SongTapAction.Download) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         vm.onSongTap(track, songs, r.query)
                     }
                     val keep = {
+                        hideKeyboard()
                         if (state == ItemDownload.None) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                         vm.onIndicatorTap(track, songs, r.query)
                     }
@@ -865,6 +868,7 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
                         isPlaying = current == true,
                         onLongClick = {
                             if (selectable) {
+                                hideKeyboard()
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 vm.toggleSelection(track)
                             }
@@ -886,6 +890,7 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
                 is SearchItem.Collection -> RemoteCollectionRow(
                     collection = item.collection,
                     onClick = {
+                        hideKeyboard()
                         vm.keepSearch()
                         navigator.openRemote(item.collection)
                     },
