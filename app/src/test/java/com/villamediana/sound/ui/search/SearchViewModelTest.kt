@@ -70,7 +70,6 @@ class SearchViewModelTest {
         scope.launch { vm.lookup.collect { } }
         scope.launch { vm.nowPlaying.collect { } }
         scope.launch { vm.local.collect { } }
-        scope.launch { vm.suggestions.collect { } }
     }
 
     @After
@@ -98,7 +97,7 @@ class SearchViewModelTest {
             if (p.cursor == 1) songPage(p.query, p.filter, listOf("c", "d"), cursor = 2) else songPage(p.query, p.filter, listOf("e"))
         }
         type("soda stereo")
-        assertEquals(SearchMode.Typing, vm.mode)
+        assertEquals(SearchMode.Results, vm.mode)
         vm.submit()
         assertEquals(SearchMode.Results, vm.mode)
         awaitUntil(message = "first page") { ids() == listOf("a", "b", "c") }
@@ -125,8 +124,11 @@ class SearchViewModelTest {
         vm.selectFilter(SearchFilter.SONGS)
         awaitUntil { ids() == listOf("songs") }
         assertEquals(listOf(SearchFilter.SONGS, SearchFilter.ALBUMS), youTube.searches.map { it.second })
-        // A new submit starts fresh.
+        // The search key on what is already searched asks nothing again (the typing searched it); Retry does.
         vm.submit()
+        Thread.sleep(SearchViewModel.LIVE_MS + 100)
+        assertEquals(2, youTube.searches.size)
+        vm.retry()
         awaitUntil { youTube.searches.size == 3 }
     }
 
@@ -180,17 +182,63 @@ class SearchViewModelTest {
         assertFalse(vm.results.value!!.moreError)
     }
 
+    private fun recents(): List<String> = runBlocking { RecentSearchStore(ApplicationProvider.getApplicationContext()).recents.first() }
+
     @Test
-    fun editingGoesBackToTypingAndClearingToIdle() {
-        youTube.onSearch = { q, f -> songPage(q, f, listOf("a")) }
-        type("soda")
-        vm.submit()
+    fun typingSearchesByItselfAtThePauseKeepingTheOldResultsUntilTheNewOnesCome() {
+        runBlocking { RecentSearchStore(ApplicationProvider.getApplicationContext()).clear() }
+        youTube.onSearch = { q, f -> songPage(q, f, listOf(q.replace(" ", ""))) }
+        // Typed quickly: one search, for the last text — no search key.
+        for (t in listOf("s", "so", "sod", "soda")) type(t)
         assertEquals(SearchMode.Results, vm.mode)
+        awaitUntil(message = "results while typing") { ids() == listOf("soda") }
+        assertEquals(listOf("soda" to SearchFilter.SONGS), youTube.searches.toList())
+        // Typed, not used: not a recent search.
+        Thread.sleep(100)
+        assertTrue(recents().isEmpty())
+
+        // More letters: the old results stay while the new ones come.
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        youTube.hold = hold
         type("soda s")
-        assertEquals(SearchMode.Typing, vm.mode)
+        awaitUntil(message = "second search") { youTube.searches.size == 2 }
+        val waiting = vm.results.value!!
+        assertTrue(waiting.loading)
+        assertEquals("soda s", waiting.query)
+        assertEquals(listOf("soda"), ids())
+        hold.complete(Unit)
+        awaitUntil(message = "new results") { ids() == listOf("sodas") && !vm.results.value!!.loading }
+
+        // The search key on what's on screen: nothing asked again, and now it's a recent search.
+        vm.submit()
+        awaitUntil(message = "kept by the search key") { recents() == listOf("soda s") }
+        assertEquals(2, youTube.searches.size)
+
         vm.clearField()
         assertEquals(SearchMode.Idle, vm.mode)
         assertNull(vm.submitted)
+        assertNull(vm.results.value)
+    }
+
+    @Test
+    fun aResultUsedKeepsWhatFoundItInTheRecentSearches() {
+        runBlocking { RecentSearchStore(ApplicationProvider.getApplicationContext()).clear() }
+        youTube.onSearch = { q, f -> songPage(q, f, listOf("a", "b")) }
+        type("cerati  ")
+        awaitUntil(message = "results") { ids() == listOf("a", "b") }
+        val songs = vm.results.value!!.items.map { (it as SearchItem.Song).track }
+        vm.onSongTap(songs[1], songs, "cerati")
+        awaitUntil(message = "kept") { recents() == listOf("cerati") }
+    }
+
+    @Test
+    fun aLinkInTheFieldIsNotSearchedByItself() {
+        type("https://youtu.be/dQw4w9WgXcQ")
+        assertEquals(SearchMode.Link, vm.mode)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        Thread.sleep(SearchViewModel.LIVE_MS + 200)
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        assertTrue(youTube.searches.isEmpty())
         assertNull(vm.results.value)
     }
 
@@ -441,15 +489,6 @@ class SearchViewModelTest {
         assertTrue(vm.selection.isEmpty())
         awaitUntil { downloads.downloadCalls.size == 1 }
         assertEquals(listOf("b", "c"), downloads.downloadCalls.single().map { it.videoId })
-    }
-
-    @Test
-    fun suggestionsAreCleanedAndSkippedForLinks() {
-        youTube.onSuggestions = { listOf("soda stereo", "Soda Stereo", "soda", " cerati ", "") }
-        type("soda")
-        awaitUntil(message = "suggestions") { vm.suggestions.value == listOf("soda stereo", "cerati") }
-        type("https://youtu.be/dQw4w9WgXcQ")
-        awaitUntil(message = "no suggestions for links") { vm.suggestions.value.isEmpty() }
     }
 
     @Test

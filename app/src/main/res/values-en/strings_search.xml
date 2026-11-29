@@ -13,10 +13,8 @@
     <string name="search_hint_body">Paste the link of a song, album or playlist.</string>
     <string name="search_genres_overline">Explore</string>
     <string name="search_genres_title">Your genres</string>
-    <string name="search_suggestion_fill">Fill in with “%1$s”</string>
     <string name="search_open_link">Open link</string>
     <string name="search_in_library">In your library</string>
-    <string name="search_typing_offline">No connection. Showing only what\'s already on the phone.</string>
     <string name="search_downloads">Downloads</string>
     <string name="search_downloads_active">Downloads: %1$d in progress</string>
 

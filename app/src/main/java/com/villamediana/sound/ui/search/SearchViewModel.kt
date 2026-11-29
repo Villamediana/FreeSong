@@ -57,7 +57,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
@@ -65,7 +64,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class SearchMode { Idle, Typing, Results }
+/**
+ * Idle: nothing typed (recent searches, genres). Link: a YouTube link in the field ("Abrir link").
+ * Results: anything else — the results come by themselves as the user types (1.39).
+ */
+enum class SearchMode { Idle, Link, Results }
+
+/** "  Soda   stereo " → "Soda stereo": the form searched, kept in recents and compared. */
+internal fun normalizeQuery(text: String): String = text.trim().replace(Regex("\\s+"), " ")
 
 sealed interface SearchError {
     data object Offline : SearchError
@@ -185,24 +191,12 @@ class SearchViewModel(
         val text = query.text.trim()
         when {
             text.isEmpty() -> SearchMode.Idle
-            submitted == text -> SearchMode.Results
-            else -> SearchMode.Typing
+            YouTubeLinks.contains(text) -> SearchMode.Link
+            else -> SearchMode.Results
         }
     }
 
     private val typed: Flow<String> = snapshotFlow { query.text.trim() }.distinctUntilChanged()
-
-    val suggestions: StateFlow<List<String>> = typed
-        .debounce(200)
-        .mapLatest { q ->
-            if (q.isEmpty() || YouTubeLinks.contains(q) || !online.value) emptyList()
-            else attempt { youTube.suggestions(q) }.getOrDefault(emptyList())
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && !it.equals(q, ignoreCase = true) }
-                .distinctBy { it.lowercase() }
-                .take(7)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Local matches of what is typed (or of the submitted query). */
     val local: StateFlow<LocalSearchResult?> = typed
@@ -286,14 +280,16 @@ class SearchViewModel(
 
     fun onFieldChange(value: TextFieldValue) {
         query = value
-        if (value.text.isBlank()) {
-            submitted = null
-            selection = emptyMap()
-        }
+        if (value.text.isBlank()) reset()
     }
 
     fun clearField() {
         query = TextFieldValue("")
+        reset()
+    }
+
+    /** Nothing searched: a new text starts from the skeleton, not from old results. */
+    private fun reset() {
         submitted = null
         selection = emptyMap()
         jobs.values.forEach { it.cancel() }
@@ -302,14 +298,12 @@ class SearchViewModel(
         _results.value = null
     }
 
-    /** The ↖ arrow of a suggestion: puts it in the field to keep typing. */
-    fun fillWith(text: String) {
-        val t = "$text "
-        query = TextFieldValue(t, TextRange(t.length))
-    }
-
+    /**
+     * The search key (or a recent search, a voice request): searches [text] now, unless what is typed
+     * is already being searched by itself, and keeps it in the recent searches.
+     */
     fun submit(text: String = query.text) {
-        val q = text.trim().replace(Regex("\\s+"), " ")
+        val q = normalizeQuery(text)
         if (q.isEmpty()) return
         val link = YouTubeLinks.find(q)
         if (link != null) {
@@ -317,14 +311,42 @@ class SearchViewModel(
             resolveLink(link)
             return
         }
+        if (query.text != q) query = TextFieldValue(q, TextRange(q.length))
+        keepInRecents(q)
+        val current = states[filter]
+        if (q == submitted && current != null && current.error == null) return
+        search(q)
+    }
+
+    /**
+     * What is typed is searched by itself once the typing pauses ([LIVE_MS]): the songs show up as the
+     * user goes, no list of suggestions to go through first. Not kept in the recent searches until
+     * used (a result tapped, the search key).
+     */
+    private fun searchTyped(text: String) {
+        val q = normalizeQuery(text)
+        if (q.isEmpty() || YouTubeLinks.contains(q) || q == submitted) return
+        search(q)
+    }
+
+    private fun search(q: String) {
+        // The results on screen stay (dimmed) until the new ones come: no flash of skeleton per letter.
+        val keep = _results.value?.takeIf { it.filter == filter && it.error == null }?.items.orEmpty()
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         states.clear()
-        query = TextFieldValue(q, TextRange(q.length))
         submitted = q
         selection = emptyMap()
+        load(filter, force = true, keep = keep)
+    }
+
+    private fun keepInRecents(q: String) {
         viewModelScope.launch { attempt { recentStore.add(q) } }
-        load(filter, force = true)
+    }
+
+    /** A result was used (played, kept, opened): what found it goes to the recent searches. */
+    fun keepSearch() {
+        submitted?.let(::keepInRecents)
     }
 
     fun removeRecent(query: String) {
@@ -356,7 +378,7 @@ class SearchViewModel(
         if (f == filter) _results.value = next
     }
 
-    private fun load(f: SearchFilter, force: Boolean = false) {
+    private fun load(f: SearchFilter, force: Boolean = false, keep: List<SearchItem> = emptyList()) {
         val q = submitted ?: return
         val existing = states[f]
         if (!force && existing != null && existing.error == null) {
@@ -368,7 +390,7 @@ class SearchViewModel(
             update(q, f) { ResultsState(q, f, error = SearchError.Offline) }
             return
         }
-        update(q, f) { ResultsState(q, f, loading = true) }
+        update(q, f) { ResultsState(q, f, loading = true, items = keep) }
         jobs[f] = viewModelScope.launch {
             attempt { youTube.search(q, f) }
                 .onSuccess { page -> update(q, f) { ResultsState(q, f, items = page.items.distinctBy { it.key }, page = page) } }
@@ -494,12 +516,14 @@ class SearchViewModel(
      * or no network — plays the downloaded copy, downloads it or retries it.
      */
     fun onSongTap(track: RemoteTrack, songs: List<RemoteTrack>, sourceTitle: String) {
+        keepSearch()
         val state = lookup.value.stateOf(track.videoId)
         perform(SongTapAction.of(state, playOnline.value, online.value), track, songs, sourceTitle)
     }
 
     /** The trailing button keeps the song on the phone: download, retry, or play the local copy. */
     fun onIndicatorTap(track: RemoteTrack, songs: List<RemoteTrack>, sourceTitle: String) {
+        keepSearch()
         perform(SongTapAction.ofIndicator(lookup.value.stateOf(track.videoId)), track, songs, sourceTitle)
     }
 
@@ -566,6 +590,7 @@ class SearchViewModel(
     }
 
     fun downloadSelection() {
+        keepSearch()
         val picked = selection.values.toList()
         selection = emptyMap()
         download(picked)
@@ -625,6 +650,7 @@ class SearchViewModel(
     }
 
     init {
+        viewModelScope.launch { typed.debounce(LIVE_MS).collect(::searchTyped) }
         // Back online: redo a search that failed for lack of network.
         viewModelScope.launch {
             online.collect { isOnline ->
@@ -636,6 +662,9 @@ class SearchViewModel(
     companion object {
         /** How long the found song is shown before it plays. */
         const val FOUND_SHOWN_MS = 1_400L
+
+        /** A pause in the typing this long and what is typed is searched. */
+        const val LIVE_MS = 300L
 
         fun create(): SearchViewModel {
             val g = SoundApplication.graph

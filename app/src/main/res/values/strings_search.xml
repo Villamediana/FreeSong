@@ -13,10 +13,8 @@
     <string name="search_hint_body">Cole o link de uma música, álbum ou playlist.</string>
     <string name="search_genres_overline">Explorar</string>
     <string name="search_genres_title">Seus gêneros</string>
-    <string name="search_suggestion_fill">Completar com “%1$s”</string>
     <string name="search_open_link">Abrir link</string>
     <string name="search_in_library">Na sua biblioteca</string>
-    <string name="search_typing_offline">Sem conexão. Mostrando só o que já está no celular.</string>
     <string name="search_downloads">Downloads</string>
     <string name="search_downloads_active">Downloads: %1$d em andamento</string>
 

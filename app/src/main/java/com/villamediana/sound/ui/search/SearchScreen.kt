@@ -91,6 +91,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import com.villamediana.sound.ui.nav.LocalSearchEntrance
+import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -176,7 +181,6 @@ fun SearchScreen() {
 
     val mode = vm.mode
     val lookup by vm.lookup.collectAsStateWithLifecycle()
-    val online by vm.online.collectAsStateWithLifecycle()
     val clipLink = rememberClipboardYouTubeLink()
     val pasteLink = clipLink?.takeIf { it != vm.handledClip && vm.link == null }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
@@ -184,6 +188,19 @@ fun SearchScreen() {
     fun dismissKeyboard() {
         keyboard?.hide()
         focusManager.clearFocus()
+    }
+
+    // Opened from the magnifier: the field takes the focus and the keyboard comes up with it, as the
+    // field comes in (not for a shared link or a voice request, nor back from a page opened here).
+    val field = remember { FocusRequester() }
+    val openedFresh = LocalSearchEntrance.current != null
+    LaunchedEffect(Unit) {
+        if (!openedFresh || LinkInbox.pending.value != null) return@LaunchedEffect
+        delay(Entrance.FIELD.toLong())
+        if (vm.mode == SearchMode.Idle && vm.link == null && vm.hearing.value == SearchViewModel.Hearing.Idle) {
+            runCatching { field.requestFocus() }
+            keyboard?.show()
+        }
     }
 
     // Links shared to Sound (or opened from the browser) and voice requests the library can't play land here.
@@ -256,7 +273,7 @@ fun SearchScreen() {
                         dismissKeyboard()
                     },
                     onClear = vm::clearField,
-                    modifier = Modifier.weight(1f).entrance(Entrance.FIELD),
+                    modifier = Modifier.weight(1f).entrance(Entrance.FIELD).focusRequester(field),
                 )
                 if (vm.canListen) {
                     Spacer(Modifier.width(4.dp))
@@ -318,17 +335,14 @@ fun SearchScreen() {
                             },
                             onGenre = navigator::openGenre,
                         )
-                        SearchMode.Typing -> TypingContent(
+                        SearchMode.Link -> LinkContent(
                             vm = vm,
                             lookup = lookup,
                             actions = actions,
-                            online = online,
-                            onSubmit = {
+                            onOpen = {
                                 vm.submit(it)
                                 dismissKeyboard()
                             },
-                            onTrackMore = { sheetTrack = it },
-                            onScroll = ::dismissKeyboard,
                         )
                         SearchMode.Results -> ResultsContent(
                             vm = vm,
@@ -590,63 +604,15 @@ private fun IdleContent(
     }
 }
 
-// ---------------------------------------------------------------------------- typing
+// ---------------------------------------------------------------------------- a link in the field
 
+/** A YouTube link typed or pasted in the field: one row opens it (the search key does too). */
 @Composable
-private fun TypingContent(
-    vm: SearchViewModel,
-    lookup: DownloadLookup,
-    actions: LinkActions,
-    online: Boolean,
-    onSubmit: (String) -> Unit,
-    onTrackMore: (Track) -> Unit,
-    onScroll: () -> Unit,
-) {
-    val suggestions by vm.suggestions.collectAsStateWithLifecycle()
-    val local by vm.local.collectAsStateWithLifecycle()
-    val nowPlaying by vm.nowPlaying.collectAsStateWithLifecycle()
+private fun LinkContent(vm: SearchViewModel, lookup: DownloadLookup, actions: LinkActions, onOpen: (String) -> Unit) {
     val typed = vm.query.text.trim()
-    val isLink = remember(typed) { YouTubeLinks.contains(typed) }
-    val navigator = navigator()
-    // Saveable: coming back from an album or artist opened here keeps the scroll.
-    val listState = rememberLazyListState()
-    HideKeyboardOnScroll(listState, onScroll)
-    val card = vm.link
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = 2.dp, bottom = LocalBottomInset.current)) {
-        linkCard(card, lookup, actions)
-        if (isLink) {
-            item(key = "open-link") { OpenLinkRow(onClick = { onSubmit(typed) }, modifier = Modifier.animateItem()) }
-        } else {
-            items(suggestions, key = { "sug:$it" }) { s ->
-                SuggestionRow(s, typed, onClick = { onSubmit(s) }, onFill = { vm.fillWith(s) }, modifier = Modifier.animateItem())
-            }
-        }
-        if (!online && !isLink) {
-            item(key = "offline-note") { OfflineNote(Modifier.animateItem()) }
-        }
-        localSection(
-            local = local,
-            sourceTitle = typed,
-            onPlay = vm::playLocal,
-            onTrackMore = onTrackMore,
-            onAlbum = navigator::openAlbum,
-            onArtist = navigator::openArtist,
-            onPlaylist = navigator::openPlaylist,
-            topGap = suggestions.isNotEmpty() || isLink,
-            nowPlaying = nowPlaying,
-        )
-    }
-}
-
-@Composable
-private fun OfflineNote(modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = Dimens.Gutter, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.CloudOff, null, tint = sc.TextFaint, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(12.dp))
-        Text(stringResource(R.string.search_typing_offline), style = MaterialTheme.typography.bodyMedium, color = sc.TextMuted)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 2.dp, bottom = LocalBottomInset.current)) {
+        linkCard(vm.link, lookup, actions)
+        item(key = "open-link") { OpenLinkRow(onClick = { onOpen(typed) }, modifier = Modifier.animateItem()) }
     }
 }
 
@@ -742,7 +708,7 @@ private fun ResultsContent(
     val results by vm.results.collectAsStateWithLifecycle()
     val r = results
     val phase = when {
-        r == null || r.loading -> Phase.Loading
+        r == null || (r.loading && r.items.isEmpty()) -> Phase.Loading
         r.error != null -> Phase.Error
         r.items.isEmpty() -> Phase.Empty
         else -> Phase.List
@@ -866,8 +832,11 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
         }.collect { (last, total) -> if (total > 0 && last >= total - 6) vm.loadMore() }
     }
 
+    // Still the previous text's results while the new ones come (typing): dimmed, still usable.
+    val dim by animateFloatAsState(if (r.loading) 0.45f else 1f, tween(if (r.loading) 260 else 160), label = "staleResults")
+
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().graphicsLayer { alpha = dim },
         state = listState,
         contentPadding = PaddingValues(top = 4.dp, bottom = LocalBottomInset.current + if (selecting) 76.dp else 0.dp),
     ) {
@@ -916,7 +885,10 @@ private fun ResultsList(vm: SearchViewModel, r: ResultsState, lookup: DownloadLo
                 }
                 is SearchItem.Collection -> RemoteCollectionRow(
                     collection = item.collection,
-                    onClick = { navigator.openRemote(item.collection) },
+                    onClick = {
+                        vm.keepSearch()
+                        navigator.openRemote(item.collection)
+                    },
                     modifier = Modifier.animateItem(),
                 )
             }

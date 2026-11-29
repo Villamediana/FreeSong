@@ -43,8 +43,12 @@ class FakeYouTube : YouTubeSource {
     var onCollection: (String, CollectionKind) -> CollectionDetail = { _, _ -> error("no collection") }
     val resolved: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
+    /** Set: searches wait for it (a slow network), without blocking any thread. */
+    @Volatile var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     override suspend fun search(query: String, filter: SearchFilter): SearchPage {
         searches += query to filter
+        hold?.await()
         return onSearch(query, filter)
     }
 
