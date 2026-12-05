@@ -64,6 +64,12 @@ class SharedSongs(
         dao.insert(row(friendId, SharedSong.OUT, sent.id, song, sent.at, seen = true).copy(replyTo = replyTo))
     }
 
+    /** A playlist to a friend (see [PlaylistRef.of]); kept here once the relay took it. */
+    suspend fun sendPlaylist(friendId: String, playlist: PlaylistRef, replyTo: Long? = null): Result<Unit> = runCatching {
+        val sent = withContext(Dispatchers.IO) { api.sendPlaylist(friendId, playlist, replyTo) }
+        dao.insert(playlistRow(friendId, SharedSong.OUT, sent.id, playlist, sent.at, seen = true).copy(replyTo = replyTo))
+    }
+
     /** A text to a friend ([replyTo]: the message it answers); kept here once the relay took it. */
     suspend fun sendText(friendId: String, text: String, replyTo: Long? = null): Result<Unit> = runCatching {
         val clean = text.trim()
@@ -107,7 +113,7 @@ class SharedSongs(
     }
 
     /**
-     * A delivery kept here: a song, a text or a voice message becomes a message, a correction
+     * A delivery kept here: a song, a playlist, a text or a voice message becomes a message, a correction
      * changes the friend's text it points at, a reaction lands on the message it points at. True for
      * a new message (not a second copy, not a correction or reaction): the one to tell about.
      * A voice message's audio is fetched first; if that fails this throws (IOException) and the
@@ -115,6 +121,9 @@ class SharedSongs(
      */
     suspend fun keep(d: Delivery): Boolean = when (d.kind) {
         "share" -> d.track?.let { song -> dao.insert(row(d.from, SharedSong.IN, d.id, song, d.at, seen = false).copy(replyTo = d.replyTo)) > 0 } ?: false
+        "playlist" -> d.playlist?.takeIf { it.tracks.isNotEmpty() }?.let { p ->
+            dao.insert(playlistRow(d.from, SharedSong.IN, d.id, p, d.at, seen = false).copy(replyTo = d.replyTo)) > 0
+        } ?: false
         "text" -> d.text?.takeIf { it.isNotBlank() }?.let { text ->
             dao.insert(textRow(d.from, SharedSong.IN, d.id, text, d.at, seen = false).copy(replyTo = d.replyTo)) > 0
         } ?: false
@@ -171,6 +180,16 @@ class SharedSongs(
         videoId = "", title = "", artist = "", at = at, seen = seen, kind = SharedSong.TEXT, text = text,
     )
 
+    private fun playlistRow(friendId: String, direction: String, deliveryId: Long, p: PlaylistRef, at: Long, seen: Boolean): SharedSong {
+        val songs = p.tracks.map { it.compact() }
+        val first = songs.first()
+        return SharedSong(
+            friendId = friendId, direction = direction, deliveryId = deliveryId,
+            videoId = first.videoId, title = p.name.ifBlank { "…" }, artist = "", at = at, seen = seen,
+            cover = first.cover ?: SongRef.thumbnailOf(first.videoId), kind = SharedSong.PLAYLIST, text = PlaylistRef.encode(songs),
+        )
+    }
+
     private fun voiceRow(friendId: String, direction: String, deliveryId: Long, ms: Long, wave: String, file: String?, at: Long, seen: Boolean) = SharedSong(
         friendId = friendId, direction = direction, deliveryId = deliveryId,
         videoId = "", title = "", artist = "", at = at, seen = seen, kind = SharedSong.VOICE,
@@ -194,7 +213,7 @@ private const val STATS_AFTER_PLAY_MS = 20_000L
 private const val TYPING_MS = 6_000L
 
 /** Deliveries that are a message in the conversation (the friend stopped writing). */
-private val MESSAGE_KINDS = setOf("text", "share", "voice")
+private val MESSAGE_KINDS = setOf("text", "share", "voice", "playlist")
 
 /**
  * FreeSong's social side, for the whole app: the profile (made by itself), friends, songs swapped

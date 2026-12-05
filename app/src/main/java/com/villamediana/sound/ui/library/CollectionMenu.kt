@@ -5,6 +5,7 @@ import com.villamediana.sound.ui.sheets.PlaylistInfoTarget
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -22,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.villamediana.sound.R
 import com.villamediana.sound.SoundApplication
 import com.villamediana.sound.data.db.Track
@@ -40,6 +42,7 @@ import com.villamediana.sound.ui.sheets.SheetAction
 import com.villamediana.sound.ui.sheets.SheetHeader
 import com.villamediana.sound.ui.sheets.SoundSheet
 import com.villamediana.sound.ui.sheets.rememberSheetFeedback
+import com.villamediana.sound.ui.social.SendPlaylistSheet
 import com.villamediana.sound.ui.theme.SoundColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -128,9 +131,21 @@ fun CollectionMenuSheet(target: CollectionTarget, onDismiss: () -> Unit) {
     val feedback = rememberSheetFeedback()
     var confirmDelete by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PlaylistInfoTarget?>(null) }
+    var sendingToFriend by remember { mutableStateOf(false) }
+    val friends by SoundApplication.graph.social.friends.collectAsStateWithLifecycle()
 
     editing?.let { t ->
         PlaylistInfoSheet(t, onDismiss = { editing = null; onDismiss() })
+        return
+    }
+    if (sendingToFriend && target is CollectionTarget.Playlist) {
+        val id = target.summary.id
+        SendPlaylistSheet(
+            target.summary.name,
+            tracks = { SoundApplication.graph.library.playlist(id).first()?.tracks.orEmpty() },
+            feedback = feedback,
+            onDismiss = { sendingToFriend = false; onDismiss() },
+        )
         return
     }
 
@@ -179,6 +194,10 @@ fun CollectionMenuSheet(target: CollectionTarget, onDismiss: () -> Unit) {
                 tint = SoundColors.Danger,
                 labelColor = SoundColors.Danger,
             )
+        }
+        if (target is CollectionTarget.Playlist && target.summary.trackCount > 0 && friends.friends.isNotEmpty()) {
+            // The whole playlist into a friend's conversation.
+            SheetAction(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.sheet_send_friend), onClick = { sendingToFriend = true })
         }
         val shareUrl = (target as? CollectionTarget.Playlist)?.summary?.playlist?.sourceUrl?.takeIf { it.startsWith("http") }
         if (target is CollectionTarget.Playlist && shareUrl != null) {

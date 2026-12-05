@@ -522,11 +522,12 @@ internal fun FriendRow(line: FriendLine, onChat: () -> Unit, onProfile: () -> Un
     }
 }
 
-/** A message in the friends list: the text, the song, or a voice message. */
+/** A message in the friends list: the text, the song, the playlist, or a voice message. */
 @Composable
 private fun lineOf(m: SharedSong): String = when {
     m.isText -> m.text.orEmpty().lines().firstOrNull().orEmpty()
     m.isVoice -> "🎤 " + stringResource(R.string.chat_voice)
+    m.isPlaylist -> "🎶 " + m.title
     else -> listOf(m.title, m.artist).filter { it.isNotBlank() }.joinToString(" · ")
 }
 

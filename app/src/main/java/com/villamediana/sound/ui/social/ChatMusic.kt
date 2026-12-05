@@ -47,7 +47,10 @@ import com.villamediana.sound.online.SearchItem
 import com.villamediana.sound.playback.OnlineItem
 import com.villamediana.sound.social.Profile
 import com.villamediana.sound.social.SongRef
+import com.villamediana.sound.data.model.PlaylistSummary
 import com.villamediana.sound.ui.components.Cover
+import com.villamediana.sound.ui.components.MosaicCover
+import com.villamediana.sound.ui.components.songCount
 import com.villamediana.sound.ui.sheets.SoundSheet
 import com.villamediana.sound.ui.theme.SoundColors
 import kotlinx.coroutines.Dispatchers
@@ -55,17 +58,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /**
- * Music without leaving the conversation: search any song (or pick from what's playing and your
- * likes) and play it now, put it in the queue, or send it to the friend. In a jam, playing and
+ * Music without leaving the conversation: search any song (or pick from what's playing, your
+ * playlists and your likes) and play it now, put it in the queue, or send it to the friend — a
+ * playlist goes whole. In a jam, playing and
  * queueing are the jam's, like anywhere in the app.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ChatMusicSheet(friend: Profile, onDismiss: () -> Unit, onSend: (SongRef) -> Unit) {
+fun ChatMusicSheet(
+    friend: Profile,
+    onDismiss: () -> Unit,
+    onSend: (SongRef) -> Unit,
+    onSendPlaylist: (PlaylistSummary) -> Unit = {},
+) {
     val graph = SoundApplication.graph
     val res = LocalContext.current.resources
     val playback by graph.player.state.collectAsStateWithLifecycle()
     val liked by graph.library.likedAll.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playlists by graph.library.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<SongRef>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
@@ -95,6 +105,12 @@ fun ChatMusicSheet(friend: Profile, onDismiss: () -> Unit, onSend: (SongRef) -> 
         .filter { it.videoId != now?.videoId }
         .filter { query.isBlank() || it.title.contains(query.trim(), true) || it.artist.contains(query.trim(), true) }
         .take(if (query.isBlank()) 60 else 8)
+
+    // Your playlists (the ones with something to play elsewhere: a list of files only here can't go).
+    val lists = playlists
+        .filter { it.trackCount > 0 }
+        .filter { query.isBlank() || it.name.contains(query.trim(), true) }
+        .take(if (query.isBlank()) 30 else 6)
 
     fun play(song: SongRef) {
         playShared(song, res.getString(R.string.playback_source_radio, song.title))
@@ -133,6 +149,23 @@ fun ChatMusicSheet(friend: Profile, onDismiss: () -> Unit, onSend: (SongRef) -> 
                 }
                 items(found, key = { "f-" + it.videoId }) { s -> MusicRow(s, friend, s.videoId in queued, { play(s) }, { queue(s) }, { send(s) }) }
             }
+            if (lists.isNotEmpty()) {
+                item(key = "lists-label") { MusicLabel(stringResource(R.string.send_playlists)) }
+                items(lists, key = { "p-" + it.id }) { p ->
+                    PlaylistRow(
+                        p,
+                        friend,
+                        onPlay = {
+                            com.villamediana.sound.ui.library.CollectionCommands.play(com.villamediana.sound.ui.library.CollectionTarget.Playlist(p), shuffle = false)
+                            onDismiss()
+                        },
+                        onSend = {
+                            onSendPlaylist(p)
+                            onDismiss()
+                        },
+                    )
+                }
+            }
             if (likes.isNotEmpty()) {
                 item(key = "liked-label") { MusicLabel(stringResource(R.string.send_liked)) }
                 items(likes, key = { "l-" + it.videoId }) { s -> MusicRow(s, friend, s.videoId in queued, { play(s) }, { queue(s) }, { send(s) }) }
@@ -169,6 +202,26 @@ private fun MusicRow(song: SongRef, friend: Profile, queued: Boolean, onPlay: ()
         }
         SmallAction(Icons.Rounded.PlayArrow, stringResource(R.string.chat_play_now), onPlay)
         SmallAction(if (queued) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.PlaylistAdd, stringResource(R.string.chat_queue), onQueue, enabled = !queued)
+        SmallAction(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.chat_send_to, friend.name), onSend, accent = true)
+    }
+}
+
+/** One of your playlists: tap to play it; send it whole to the friend on the side. */
+@Composable
+private fun PlaylistRow(p: PlaylistSummary, friend: Profile, onPlay: () -> Unit, onSend: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onPlay).height(64.dp).padding(start = 24.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val cover = p.coverPath
+        if (cover != null) Cover(cover, Modifier.size(46.dp), seed = p.name, shape = RoundedCornerShape(10.dp))
+        else MosaicCover(p.mosaic, Modifier.size(46.dp), seed = p.name, shape = RoundedCornerShape(10.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.name, style = MaterialTheme.typography.titleSmall, color = SoundColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(songCount(p.trackCount), style = MaterialTheme.typography.bodySmall, color = SoundColors.TextMuted, maxLines = 1)
+        }
+        SmallAction(Icons.Rounded.PlayArrow, stringResource(R.string.chat_play_now), onPlay)
         SmallAction(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.chat_send_to, friend.name), onSend, accent = true)
     }
 }

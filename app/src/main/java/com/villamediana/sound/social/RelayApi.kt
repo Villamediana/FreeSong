@@ -205,6 +205,17 @@ class RelayApi(
         ShareBox.serializer(),
     ).share
 
+    /** A whole playlist to a friend (relay 1.11.0); the relay answers with its delivery id and time. */
+    fun sendPlaylist(to: String, playlist: PlaylistRef, replyTo: Long? = null): SentShare = call(
+        "POST", "/v1/playlists",
+        json(buildJsonObject {
+            put("to", to)
+            put("playlist", RelayJson.encodeToJsonElement(PlaylistRef.serializer(), playlist))
+            if (replyTo != null) put("replyTo", replyTo)
+        }),
+        PlaylistBox.serializer(),
+    ).playlist
+
     /** A text to a friend (relay 1.5.0; [replyTo] since 1.6.0); the relay answers with its delivery id and time. */
     fun sendText(to: String, text: String, replyTo: Long? = null): SentShare = call(
         "POST", "/v1/messages",
@@ -332,6 +343,7 @@ class RelayApi(
     @Serializable internal data class AckBox(val removed: Int = 0)
     @Serializable internal data class ShareBox(val share: SentShare)
     @Serializable internal data class MessageBox(val message: SentShare)
+    @Serializable internal data class PlaylistBox(val playlist: SentShare)
     @Serializable internal data class ReactionBox(val reaction: SentShare)
     @Serializable internal data class EditBox(val edit: SentShare)
     @Serializable internal data class VoiceBox(val voice: SentShare)

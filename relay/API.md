@@ -30,7 +30,8 @@ computador não é um celular: não entra na tabela de tokens (não derruba celu
   formato IEEE P1363). Fora de ±2 min, outra chave, outro corpo ou nonce repetido → `401 bad_proof`
   (com `now`, a hora daqui). Token de computador que não existe mais → `401 unlinked`.
 - Computador só usa: `GET/PATCH /v1/me`, foto, `GET/PUT /v1/me/vault`, `GET /v1/friends`,
-  `GET /v1/users/:id`, `POST /v1/shares`, `POST /v1/messages`, `POST /v1/link/shared`, `DELETE /v1/link`.
+  `GET /v1/users/:id`, `POST /v1/shares`, `POST /v1/playlists`, `POST /v1/messages`, `POST /v1/link/shared`,
+  `DELETE /v1/link`.
   O resto → `403 phone_only`.
 
 Ligar (o mesmo do Novelo Web):
@@ -80,6 +81,11 @@ lista certa).
 ## Novidades da 1.6.1
 
 Números novos (`PUT /v1/me/stats` com algo diferente) chegam aos amigos conectados pelo evento `profile`.
+
+## Novidades da 1.11.0
+
+**Playlist na conversa**: `POST /v1/playlists` manda uma playlist inteira (nome + até 300 músicas) pra
+um amigo, entrega `kind: "playlist"`. Ver [Conversa](#conversa).
 
 ## Novidades da 1.6.0
 
@@ -223,6 +229,7 @@ viram amigos.
 | Método e rota | Corpo | Resposta | Erros |
 |---|---|---|---|
 | `POST /v1/shares` | `{to, track, replyTo?}` | `201 {share: {id, at}}` | `404 unknown_user`, `403 not_friends`, `400 invalid_track`, `429 inbox_full`, `429 slow_down` |
+| `POST /v1/playlists` | `{to, playlist: {name, tracks}, replyTo?}` | `201 {playlist: {id, at}}` | os mesmos + `400 invalid_playlist`, `413 too_large` |
 | `POST /v1/messages` | `{to, text, replyTo?}` | `201 {message: {id, at}}` | os mesmos + `400 invalid_text`, `400 invalid_reply` |
 | `POST /v1/messages/edit` | `{to, ref, text}` | `201 {edit: {id, at}}` | os mesmos + `400 invalid_edit`, `400 invalid_text` |
 | `POST /v1/voice?to=&ms=&wave=&replyTo=` | o áudio (AAC em MP4, até 1,5 MB) | `201 {voice: {id, at}}` | os mesmos + `400 invalid_voice`, `413 too_large` |
@@ -235,6 +242,9 @@ Só entre amigos. Quem está com o app aberto recebe na hora (`delivery` no WebS
 busca na caixa. Entrega = `{id, kind, from, at, ...}`:
 
 - `kind: "share"` + `track` — uma música.
+- `kind: "playlist"` + `playlist: {name, tracks}` — uma playlist: nome (até 100 caracteres) e as
+  músicas (como `track`, até 300; as que não servem e as repetidas saem; nenhuma que sirva ou mais de
+  300 → `400 invalid_playlist`). Corpo até 192 KB. 30 por hora por pessoa.
 - `kind: "text"` + `text` — até 2000 caracteres; quebras de linha ficam (no máximo uma linha em branco
   seguida, até 40 linhas); invisíveis e controles saem. Texto que fica vazio → `400 invalid_text`.
 - `kind: "edit"` + `ref, text` — o texto novo da mensagem `ref` (o celular só aplica se `ref` é uma
@@ -242,7 +252,7 @@ busca na caixa. Entrega = `{id, kind, from, at, ...}`:
 - `kind: "voice"` + `voice: {ms, wave, bytes}` — mensagem de voz: duração, ondinhas (um nível `0`–`f`
   por barra, até 64) e tamanho. **Baixe o áudio em `GET /v1/voice/:id` antes do ack**: depois do ack
   (ou 14 dias) ele não existe mais. Até 5 min; 48 MB de áudio esperando por pessoa (`429 inbox_full`).
-- `replyTo` (opcional em `text`, `share` e `voice`) — o `id` da entrega respondida.
+- `replyTo` (opcional em `text`, `share`, `playlist` e `voice`) — o `id` da entrega respondida.
 - `kind: "reaction"` + `ref, emoji` — `ref` é o `id` da entrega reagida (o mesmo número nos dois
   celulares: quem manda recebe o `id` na resposta, quem recebe na entrega); `emoji` é um de
   `❤️ 😂 😮 😢 🔥 👍`, ou `""` pra tirar a reação. Uma reação por pessoa por mensagem (a nova troca a antiga).

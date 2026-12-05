@@ -1,5 +1,5 @@
 // Relay do FreeSong: perfis criados sozinhos, lista global, amizades, conversa entre amigos
-// (texto, música, áudio, reação, resposta e edição) e jam (todos ouvindo a mesma coisa). HTTP JSON +
+// (texto, música, playlist, áudio, reação, resposta e edição) e jam (todos ouvindo a mesma coisa). HTTP JSON +
 // um WebSocket por app aberto.
 //
 // Guarda só o básico (perfil e amizades). A conversa não vira histórico aqui: fica em cada
@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Store, sha256 } from './db.js';
-import { Jams, cleanState, cleanTrack, MAX_MEMBERS } from './jams.js';
+import { Jams, cleanPlaylist, cleanState, cleanTrack, MAX_MEMBERS } from './jams.js';
 import { cleanNumbers } from './numbers.js';
 import { cleanJpeg } from './jpeg.js';
 import { cleanDisplayName, cleanMessage, normalizeUsername, randomIdentity } from './names.js';
@@ -23,10 +23,12 @@ import { ASSET_LINKS, PAGE_CSP, page as linkPage, target as linkTarget } from '.
 import { Computers } from './computers.js';
 import { Passes } from './pass.js';
 
-export const VERSION = '1.10.0';
+export const VERSION = '1.11.0';
 /** O nome público do servidor: é pra ele que o "Abrir no FreeSong" da página de um link aponta. */
 const PUBLIC_HOST = process.env.PUBLIC_HOST || 'freesong.simplyonegoal.com';
 const JSON_LIMIT = 64 * 1024;
+/** Playlist mandada pra um amigo: até 300 músicas com nome, artista, álbum e capa. */
+const PLAYLIST_JSON_LIMIT = 192 * 1024;
 const AVATAR_LIMIT = 600 * 1024;
 /** Mensagem de voz: AAC em MP4 (o app grava ~24 kbps, até 5 min ≈ 0,9 MB). */
 export const VOICE_LIMIT = 1536 * 1024;
@@ -146,6 +148,7 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
     friendPair: new Limiter(3, DAY, clock), // o mesmo pedido de novo depois de recusado ou cancelado
     shares: new Limiter(120, HOUR, clock), // músicas mandadas por pessoa
     messages: new Limiter(600, HOUR, clock), // mensagens de texto por pessoa
+    playlists: new Limiter(30, HOUR, clock), // playlists mandadas por pessoa (cada uma é grande)
     reactions: new Limiter(600, HOUR, clock), // reações por pessoa
     voices: new Limiter(120, HOUR, clock), // mensagens de voz por pessoa
     typing: new Limiter(40, MINUTE, clock), // "escrevendo…" de uma pessoa pra outra
@@ -355,8 +358,8 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
     return Buffer.concat(chunks);
   }
 
-  async function json(req) {
-    const raw = await body(req, JSON_LIMIT);
+  async function json(req, limit = JSON_LIMIT) {
+    const raw = await body(req, limit);
     if (!raw.length) return {};
     try {
       const v = JSON.parse(raw.toString('utf8'));
@@ -816,6 +819,17 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
     if (!track) throw new HttpError(400, 'invalid_track');
     const reply = replyOf(b.replyTo);
     return { status: 201, body: { share: deliver(me, to, 'share', { track, ...reply }, limits.shares) } };
+  });
+
+  // Uma playlist inteira pro amigo (nome + músicas): ele toca ou guarda na biblioteca dele.
+  route('POST', /^\/v1\/playlists$/, async (req) => {
+    const me = auth(req, { computer: true });
+    const b = await json(req, PLAYLIST_JSON_LIMIT);
+    const to = conversationWith(me, b.to);
+    const playlist = cleanPlaylist(b.playlist);
+    if (!playlist) throw new HttpError(400, 'invalid_playlist');
+    const reply = replyOf(b.replyTo);
+    return { status: 201, body: { playlist: deliver(me, to, 'playlist', { playlist, ...reply }, limits.playlists) } };
   });
 
   route('POST', /^\/v1\/messages$/, async (req) => {

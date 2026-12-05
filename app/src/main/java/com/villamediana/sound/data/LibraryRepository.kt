@@ -357,6 +357,23 @@ class LibraryRepository(
 
     suspend fun deletePlaylistFromVault(id: Long) = playlistDao.delete(id)
 
+    /**
+     * A new playlist [name] with [songs] in order (a friend's, from the conversation): the ones on
+     * this phone go in as themselves, the rest as streamed rows (nothing downloads). [sourceUrl]
+     * says where it came from, so the same one isn't saved twice. Its id.
+     */
+    suspend fun createPlaylistFrom(name: String, sourceUrl: String?, songs: List<RemoteTrack>): Long = db.withTransaction {
+        val id = createPlaylist(name, sourceUrl = sourceUrl)
+        var pos = 0
+        for (s in songs.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }) {
+            val have = trackDao.byVideoId(s.videoId)
+            if (have != null) playlistDao.insertRows(listOf(PlaylistTrack(playlistId = id, trackId = have.id, position = pos++)))
+            else playlistOnlineDao.insert(PlaylistOnline.of(id, s, pos++))
+        }
+        playlistDao.touch(id, System.currentTimeMillis())
+        id
+    }
+
     suspend fun importedList(): List<ImportedPlaylist> = importedDao.all()
 
     suspend fun putImportedFromVault(p: ImportedPlaylist) = importedDao.upsert(p)
