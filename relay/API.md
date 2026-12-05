@@ -82,6 +82,11 @@ lista certa).
 
 Números novos (`PUT /v1/me/stats` com algo diferente) chegam aos amigos conectados pelo evento `profile`.
 
+## Novidades da 1.12.0
+
+Playlist na conversa com até 5000 músicas (corpo até 1,75 MB); 24 MB de playlists esperando por
+pessoa (`429 inbox_full`).
+
 ## Novidades da 1.11.0
 
 **Playlist na conversa**: `POST /v1/playlists` manda uma playlist inteira (nome + até 300 músicas) pra
@@ -243,8 +248,9 @@ busca na caixa. Entrega = `{id, kind, from, at, ...}`:
 
 - `kind: "share"` + `track` — uma música.
 - `kind: "playlist"` + `playlist: {name, tracks}` — uma playlist: nome (até 100 caracteres) e as
-  músicas (como `track`, até 300; as que não servem e as repetidas saem; nenhuma que sirva ou mais de
-  300 → `400 invalid_playlist`). Corpo até 192 KB. 30 por hora por pessoa.
+  músicas (como `track`, até 5000; as que não servem e as repetidas saem; nenhuma que sirva ou mais de
+  5000 → `400 invalid_playlist`). Corpo até 1,75 MB. 30 por hora por pessoa; 24 MB de playlists
+  esperando por pessoa (`429 inbox_full`).
 - `kind: "text"` + `text` — até 2000 caracteres; quebras de linha ficam (no máximo uma linha em branco
   seguida, até 40 linhas); invisíveis e controles saem. Texto que fica vazio → `400 invalid_text`.
 - `kind: "edit"` + `ref, text` — o texto novo da mensagem `ref` (o celular só aplica se `ref` é uma

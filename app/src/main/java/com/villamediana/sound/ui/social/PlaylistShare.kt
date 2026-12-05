@@ -73,13 +73,16 @@ import kotlinx.coroutines.withContext
  */
 fun sendPlaylist(friend: Profile, name: String, tracks: List<Track>, feedback: SheetFeedback, res: Resources, replyTo: Long? = null) {
     val graph = SoundApplication.graph
-    val playlist = PlaylistRef.of(name, tracks.mapNotNull(SongRef::of))
-    if (playlist == null) {
-        feedback.show(res.getString(R.string.send_playlist_nothing))
-        return
-    }
-    val left = tracks.distinctBy { it.videoId?.takeIf(String::isNotBlank) ?: "t:${it.id}" }.size - playlist.tracks.size
     graph.scope.launch(Dispatchers.Main) {
+        // Thousands of songs are a lot of text: worked out off the main thread.
+        val (playlist, left) = withContext(Dispatchers.Default) {
+            val p = PlaylistRef.of(name, tracks.mapNotNull(SongRef::of))
+            p to (tracks.distinctBy { it.videoId?.takeIf(String::isNotBlank) ?: "t:${it.id}" }.size - (p?.tracks?.size ?: 0))
+        }
+        if (playlist == null) {
+            feedback.show(res.getString(R.string.send_playlist_nothing))
+            return@launch
+        }
         graph.social.songs.sendPlaylist(friend.id, playlist, replyTo)
             .onSuccess {
                 feedback.show(
@@ -93,6 +96,23 @@ fun sendPlaylist(friend: Profile, name: String, tracks: List<Track>, feedback: S
 
 /** True when some song of [tracks] can go to a friend (a playlist of files only on this phone can't). */
 fun canSendPlaylist(tracks: List<Track>): Boolean = tracks.any { !it.videoId.isNullOrBlank() }
+
+/** The songs of a playlist message, read off the main thread (a big one is a lot of text); null while reading. */
+@Composable
+private fun rememberPlaylistSongs(m: SharedSong): List<SongRef>? {
+    val songs by produceState<List<SongRef>?>(null, m.id, m.text) {
+        value = withContext(Dispatchers.Default) { m.playlistSongs }
+    }
+    return songs
+}
+
+/** "12 músicas"; "músicas em outro celular" for one the vault brought without its songs; nothing while reading. */
+@Composable
+private fun playlistCount(songs: List<SongRef>?): String = when {
+    songs == null -> " "
+    songs.isEmpty() -> stringResource(R.string.chat_playlist_elsewhere)
+    else -> songCount(songs.size)
+}
 
 /** "Mandar pra quem?" for a whole playlist; its songs are read once a friend is picked. */
 @Composable
@@ -122,8 +142,8 @@ private fun SongRef.picture(): String = cover ?: SongRef.thumbnailOf(videoId)
 /** The card of a playlist in a balloon: its mosaic, name, how many songs and the time. */
 @Composable
 internal fun PlaylistBody(m: SharedSong, time: String) {
-    val songs = remember(m.text) { m.playlistSongs }
-    val covers = remember(songs) { songs.map { it.picture() }.distinct().take(4) }
+    val songs = rememberPlaylistSongs(m)
+    val covers = remember(songs) { songs.orEmpty().map { it.picture() }.distinct().take(4) }
     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(60.dp)) {
             MosaicCover(covers.ifEmpty { listOfNotNull(m.cover) }, Modifier.size(60.dp), seed = m.title, shape = RoundedCornerShape(12.dp))
@@ -143,7 +163,7 @@ internal fun PlaylistBody(m: SharedSong, time: String) {
                 maxLines = 1,
             )
             Text(m.title, style = MaterialTheme.typography.titleSmall, color = SoundColors.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(songCount(songs.size), style = MaterialTheme.typography.bodySmall, color = SoundColors.TextMuted, maxLines = 1)
+            Text(playlistCount(songs), style = MaterialTheme.typography.bodySmall, color = SoundColors.TextMuted, maxLines = 1)
             Spacer(Modifier.height(2.dp))
             Text(time, style = MaterialTheme.typography.labelSmall, color = SoundColors.TextFaint)
         }
@@ -159,7 +179,8 @@ internal fun PlaylistBody(m: SharedSong, time: String) {
 internal fun SharedPlaylistSheet(m: SharedSong, friendName: String, onDismiss: () -> Unit, onOpen: (Long) -> Unit) {
     val graph = SoundApplication.graph
     val scope = rememberCoroutineScope()
-    val songs = remember(m.text) { m.playlistSongs }
+    val loaded = rememberPlaylistSongs(m)
+    val songs = loaded.orEmpty()
     val covers = remember(songs) { songs.map { it.picture() }.distinct().take(4) }
     val source = chatPlaylistSource(m)
     // The library's copy of it, when it was already kept (here or on another phone of this profile).
@@ -208,7 +229,7 @@ internal fun SharedPlaylistSheet(m: SharedSong, friendName: String, onDismiss: (
                 Text(
                     listOf(
                         if (m.mine) stringResource(R.string.chat_playlist_you_sent) else stringResource(R.string.chat_playlist_from, friendName),
-                        songCount(songs.size),
+                        playlistCount(loaded),
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = SoundColors.TextMuted,

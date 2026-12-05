@@ -173,10 +173,13 @@ class PhoneVault(
             }.sortedBy { it.key },
             imported = library.importedList().map { VImported(it.url, it.name, it.owner, it.coverUrl, it.tracksJson, it.trackCount, it.importedAt) }.sortedBy { it.url },
             // Voice messages stay on the phone that has their audio (it doesn't fit the vault).
-            shared = shared.all().filterNot { it.isVoice }.map {
+            shared = shared.all().filterNot { it.isVoice }.let { all ->
+                val songsGo = playlistsInVault(all)
+                all.map { it to (!it.isPlaylist || it.id in songsGo) }
+            }.map { (it, withText) ->
                 VShared(
                     it.friendId, it.direction, it.deliveryId, VSong(it.videoId, it.title, it.artist, it.album, it.durationMs, it.cover, it.url), it.at, it.seen,
-                    kind = it.kind, text = it.text,
+                    kind = it.kind, text = if (withText) it.text else null,
                     myReaction = it.myReaction, myReactionAt = it.myReactionAt, theirReaction = it.theirReaction, theirReactionAt = it.theirReactionAt,
                     replyTo = it.replyTo, editedAt = it.editedAt,
                 )
@@ -265,3 +268,23 @@ internal fun VSong.toRemote() = RemoteTrack(
     durationMs = durationMs,
     thumbnailUrl = cover,
 )
+
+/** The songs of playlists from the conversations the vault carries, at most (the vault holds 4 MB, compressed). */
+internal const val VAULT_PLAYLIST_CHARS = 3_000_000
+
+/**
+ * The playlist messages whose songs go in the vault: the newest first, while they fit
+ * [VAULT_PLAYLIST_CHARS]. The older ones go without their songs: they stay on the phones that have
+ * them, and a new phone shows them as "on another phone" — the vault never overflows.
+ */
+internal fun playlistsInVault(messages: List<SharedSong>, budget: Int = VAULT_PLAYLIST_CHARS): Set<Long> {
+    var left = budget
+    val go = HashSet<Long>()
+    for (m in messages.filter { it.isPlaylist && !it.text.isNullOrEmpty() }.sortedByDescending { it.at }) {
+        val size = m.text!!.length
+        if (size > left) break
+        left -= size
+        go += m.id
+    }
+    return go
+}

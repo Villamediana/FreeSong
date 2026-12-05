@@ -143,10 +143,10 @@ data class SongRef(
 data class PlaylistRef(val name: String, val tracks: List<SongRef>) {
     companion object {
         /** The relay takes up to this many songs… */
-        const val MAX_SONGS = 300
+        const val MAX_SONGS = 5000
         const val MAX_NAME = 100
-        /** …in up to 192 KB: this leaves room for the rest of the request. */
-        const val MAX_BYTES = 180_000
+        /** …in up to 1.75 MB: this leaves room for the rest of the request (and fits a database row). */
+        const val MAX_BYTES = 1_600_000
 
         /**
          * What goes to the friend: the songs that play anywhere (a YouTube id), each once, without

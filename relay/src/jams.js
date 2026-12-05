@@ -58,7 +58,7 @@ export function cleanTrack(raw) {
 }
 
 /** Playlist mandada pra um amigo: até esse tanto de músicas (o resto o app nem manda). */
-export const MAX_PLAYLIST_SONGS = 300;
+export const MAX_PLAYLIST_SONGS = 5000;
 
 /**
  * Uma playlist como o app manda pro amigo: o nome e as músicas (as que não servem ficam de fora,

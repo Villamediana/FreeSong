@@ -115,14 +115,27 @@ class SharedSongsTest {
         assertNull(sent.url)
         // Nothing that plays elsewhere: nothing goes.
         assertNull(PlaylistRef.of("Só aqui", listOf(local)))
-        // Up to 300 songs, and no more than the relay takes.
-        assertEquals(PlaylistRef.MAX_SONGS, PlaylistRef.of("Grande", (1..400).map(::song))!!.tracks.size)
-        val heavy = (1..300).map { song(it).copy(title = "t".repeat(200), artist = "a".repeat(200), album = "b".repeat(200), cover = "https://lh3.googleusercontent.com/" + "c".repeat(400)) }
+        // Up to 5000 songs, and no more than the relay takes.
+        assertEquals(PlaylistRef.MAX_SONGS, PlaylistRef.of("Grande", (1..6000).map(::song))!!.tracks.size)
+        val heavy = (1..5000).map { song(it).copy(title = "t".repeat(200), artist = "a".repeat(200), album = "b".repeat(200), cover = "https://lh3.googleusercontent.com/" + "c".repeat(400)) }
         val fit = PlaylistRef.of("Pesada", heavy)!!
-        assertTrue(fit.tracks.isNotEmpty() && fit.tracks.size < 300)
+        assertTrue(fit.tracks.isNotEmpty() && fit.tracks.size < 5000)
         assertTrue(PlaylistRef.encode(fit.tracks).toByteArray().size <= PlaylistRef.MAX_BYTES)
         // A broken text is no playlist.
         assertTrue(PlaylistRef.decode("{oops").isEmpty())
+    }
+
+    @Test fun theVaultCarriesTheSongsOfTheNewestPlaylistsOnly() {
+        fun list(id: Long, at: Long, chars: Int) = SharedSong(
+            id = id, friendId = "uana", direction = SharedSong.IN, deliveryId = id, videoId = "v", title = "L$id", artist = "",
+            at = at, seen = true, kind = SharedSong.PLAYLIST, text = "x".repeat(chars),
+        )
+        val text = SharedSong(id = 9, friendId = "uana", direction = SharedSong.IN, deliveryId = 9, videoId = "", title = "", artist = "", at = 5, seen = true, kind = SharedSong.TEXT, text = "x".repeat(50))
+        val all = listOf(list(1, at = 1, chars = 40), list(2, at = 2, chars = 40), list(3, at = 3, chars = 40), text)
+        // Newest first while they fit; an older one past the budget goes without its songs.
+        assertEquals(setOf(3L, 2L), playlistsInVault(all, budget = 100))
+        assertEquals(setOf(1L, 2L, 3L), playlistsInVault(all, budget = 120))
+        assertEquals(emptySet<Long>(), playlistsInVault(all, budget = 10))
     }
 
     @Test fun yourReactionThatDoesNotGoIsPutBack() = runBlocking {

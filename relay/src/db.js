@@ -360,6 +360,11 @@ export class Store {
     return Number(this.st('SELECT coalesce(sum(length(data)), 0) AS n FROM voice_notes WHERE to_id = ?').get(toId).n);
   }
 
+  /** Bytes de playlists esperando [toId] buscar (cada uma pode ter até 5000 músicas). */
+  pendingPlaylistBytes(toId) {
+    return Number(this.st("SELECT coalesce(sum(length(payload)), 0) AS n FROM deliveries WHERE to_id = ? AND kind = 'playlist'").get(toId).n);
+  }
+
   pendingCount(toId) {
     return this.st('SELECT count(*) AS n FROM deliveries WHERE to_id = ?').get(toId).n;
   }

@@ -189,6 +189,7 @@
     <string name="chat_playlist_from">De %1$s</string>
     <string name="chat_playlist_keep">Guardar en la biblioteca</string>
     <string name="chat_playlist_open">En tu biblioteca · Abrir</string>
+    <string name="chat_playlist_elsewhere">Canciones en otro teléfono</string>
     <plurals name="send_playlist_sent_partial">
         <item quantity="one">Playlist enviada a %2$s (%1$d canción quedó fuera)</item>
         <item quantity="many">Playlist enviada a %2$s (%1$d canciones quedaron fuera)</item>
