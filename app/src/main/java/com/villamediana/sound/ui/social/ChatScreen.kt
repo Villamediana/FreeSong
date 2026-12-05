@@ -122,7 +122,9 @@ import com.villamediana.sound.ui.sheets.LocalSheetFeedback
 import com.villamediana.sound.ui.sheets.SoundSnackbarHost
 import com.villamediana.sound.ui.theme.LocalBottomInset
 import com.villamediana.sound.ui.theme.SoundColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -152,7 +154,7 @@ internal class ChatVoice(
 )
 
 /**
- * The conversation with a friend: texts, songs, voice messages and reactions, kept on the phones
+ * The conversation with a friend: texts, songs, playlists, voice messages and reactions, kept on the phones
  * only. Swipe a message to answer it, hold it to react, answer or correct your text. At the foot:
  * music (play, queue or send any song without leaving), the text, send — or hold the microphone.
  */
@@ -173,6 +175,7 @@ fun ChatScreen(id: String) {
     var replyId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
     var editId by rememberSaveable(id) { mutableStateOf<Long?>(null) }
     var picking by rememberSaveable { mutableStateOf(false) }
+    var openPlaylist by rememberSaveable(id) { mutableStateOf<Long?>(null) }
     val uiScope = rememberCoroutineScope()
 
     // Open here: its messages are seen, its notification goes, and new ones come without one.
@@ -273,7 +276,10 @@ fun ChatScreen(id: String) {
             }
         },
         onPickSong = { picking = true },
-        onPlay = { m -> playShared(m.toRef(), res.getString(R.string.playback_source_radio, m.title)) },
+        onPlay = { m ->
+            if (m.isPlaylist) openPlaylist = m.id
+            else playShared(m.toRef(), res.getString(R.string.playback_source_radio, m.title))
+        },
         onReact = { m, emoji ->
             uiScope.launch {
                 hub.songs.react(m, emoji.takeIf { it != m.myReaction })
@@ -308,6 +314,22 @@ fun ChatScreen(id: String) {
                         replyId = null
                         later({ hub.songs.send(id, song, reply) })
                     },
+                    onSendPlaylist = { p ->
+                        val reply = replyId
+                        replyId = null
+                        graph.scope.launch(Dispatchers.Main) {
+                            val tracks = withContext(Dispatchers.IO) { graph.library.playlist(p.id).first()?.tracks.orEmpty() }
+                            sendPlaylist(friend, p.name, tracks, snackbar.feedback, res, reply)
+                        }
+                    },
+                )
+            }
+            openPlaylist?.let { open -> messages.firstOrNull { it.id == open } }?.let { m ->
+                SharedPlaylistSheet(
+                    m,
+                    friendName = friend?.name.orEmpty(),
+                    onDismiss = { openPlaylist = null },
+                    onOpen = { playlistId -> nav.openPlaylist(playlistId) },
                 )
             }
         },
@@ -619,7 +641,7 @@ private fun MessageRow(
             reactions = reactions,
             lit = lit,
             modifier = Modifier.combinedClickable(
-                onClick = { if (m.isSong) onPlay() },
+                onClick = { if (m.isSong || m.isPlaylist) onPlay() },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onLongPress()
@@ -651,6 +673,7 @@ private fun MessageRow(
                 when {
                     m.isText -> TextBody(m.text.orEmpty(), time, m.edited)
                     m.isVoice -> VoiceBody(m, m.voiceMs ?: 0, m.voiceWave, voice, mine = mine, time = time, edited = false)
+                    m.isPlaylist -> PlaylistBody(m, time)
                     else -> SongBody(m, time)
                 }
             }
@@ -904,11 +927,12 @@ private fun ReplyQuote(target: SharedSong?, mine: Boolean, friendName: String, o
     }
 }
 
-/** A message in one line: its text, its song, or that it is a voice message. */
+/** A message in one line: its text, its song or playlist, or that it is a voice message. */
 @Composable
 internal fun snippet(m: SharedSong): String = when {
     m.isText -> m.text.orEmpty().lines().firstOrNull().orEmpty()
     m.isVoice -> "🎤 " + stringResource(R.string.chat_voice) + " · " + com.villamediana.sound.social.SocialNotifier.clock(m.voiceMs ?: 0)
+    m.isPlaylist -> "🎶 " + stringResource(R.string.chat_playlist) + " · " + m.title
     else -> "🎵 " + listOf(m.title, m.artist).filter { it.isNotBlank() }.joinToString(" · ")
 }
 

@@ -179,4 +179,19 @@
     <string name="recovery_new_title">¿Generar otro código?</string>
     <string name="recovery_new_body">El código actual deja de funcionar. Guarda el nuevo.</string>
     <string name="recovery_too_many">Demasiados intentos. Prueba de nuevo en un rato.</string>
+    <!-- Playlist inteira na conversa com um amigo. -->
+    <string name="social_notif_playlist_title">%1$s te envió una playlist</string>
+    <string name="send_playlist_sent">Playlist enviada a %1$s</string>
+    <string name="send_playlist_nothing">Las canciones de esta playlist están solo en este teléfono: no se pueden enviar.</string>
+    <string name="send_playlists">Tus playlists</string>
+    <string name="chat_playlist">Playlist</string>
+    <string name="chat_playlist_you_sent">La enviaste tú</string>
+    <string name="chat_playlist_from">De %1$s</string>
+    <string name="chat_playlist_keep">Guardar en la biblioteca</string>
+    <string name="chat_playlist_open">En tu biblioteca · Abrir</string>
+    <plurals name="send_playlist_sent_partial">
+        <item quantity="one">Playlist enviada a %2$s (%1$d canción quedó fuera)</item>
+        <item quantity="many">Playlist enviada a %2$s (%1$d canciones quedaron fuera)</item>
+        <item quantity="other">Playlist enviada a %2$s (%1$d canciones quedaron fuera)</item>
+    </plurals>
 </resources>

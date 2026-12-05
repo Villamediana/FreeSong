@@ -302,7 +302,8 @@ data class PlaylistOnline(
 }
 
 /**
- * A message in the conversation with a friend: a song ([SONG]) or a text ([TEXT]), with each
+ * A message in the conversation with a friend: a song ([SONG]), a text ([TEXT]), a voice message
+ * ([VOICE]) or a playlist ([PLAYLIST]), with each
  * side's reaction. Kept only on the phone — the relay delivers it and forgets it. A text keeps the
  * song fields empty. [deliveryId] is the relay's id, the same on both phones: reactions point at it.
  */
@@ -347,6 +348,8 @@ data class SharedSong(
     val isText: Boolean get() = kind == TEXT
     val isVoice: Boolean get() = kind == VOICE
     val isSong: Boolean get() = kind == SONG
+    /** A playlist: [title] is its name, [text] its songs (social.PlaylistRef), [videoId]/[cover] its first song's. */
+    val isPlaylist: Boolean get() = kind == PLAYLIST
     val mine: Boolean get() = direction == OUT
     val edited: Boolean get() = editedAt > 0
 
@@ -356,6 +359,7 @@ data class SharedSong(
         const val SONG = "song"
         const val TEXT = "text"
         const val VOICE = "voice"
+        const val PLAYLIST = "playlist"
     }
 }
 

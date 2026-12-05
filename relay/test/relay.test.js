@@ -320,6 +320,37 @@ test('compartilhar só com amigo; quem está com o app aberto recebe na hora e o
   appB.close();
 });
 
+test('playlist pro amigo: nome e músicas limpos, chega na hora e responde', async () => {
+  const a = await person();
+  const b = await person();
+  const list = (n, from = 1) => Array.from({ length: n }, (_, i) => track(from + i));
+  const send = (body) => api('POST', '/v1/playlists', { token: a.token, body: { to: b.id, ...body } });
+  assert.equal((await send({ playlist: { name: 'Estrada', tracks: list(2) } })).status, 403);
+  await friends(a, b);
+  assert.equal((await send({ playlist: { name: '  ', tracks: list(2) } })).status, 400);
+  assert.equal((await send({ playlist: { name: 'Estrada', tracks: [] } })).status, 400);
+  assert.equal((await send({ playlist: { name: 'Estrada', tracks: [{ title: 'sem vídeo' }] } })).status, 400);
+  assert.equal((await send({ playlist: { name: 'Estrada', tracks: list(301) } })).status, 400);
+  assert.equal((await send({ playlist: ['x'] })).status, 400);
+  const appB = await online(b);
+  const sent = await send({ playlist: { name: ' Estrada\u200b ', tracks: [...list(2), { title: 'ruim' }, track(1), { ...track(3), cover: 'https://evil.example/c.jpg' }] } });
+  assert.equal(sent.status, 201);
+  assert.ok(sent.json.playlist.id > 0);
+  const ev = await appB.next((e) => e.t === 'delivery');
+  assert.equal(ev.delivery.kind, 'playlist');
+  assert.equal(ev.delivery.playlist.name, 'Estrada');
+  assert.deepEqual(ev.delivery.playlist.tracks.map((t) => t.videoId), [track(1), track(2), track(3)].map((t) => t.videoId));
+  assert.equal(ev.delivery.playlist.tracks[2].cover, undefined);
+  // 300 músicas com capa, álbum e link cabem; e dá pra responder com ela.
+  const big = list(300).map((t) => ({ ...t, album: 'Um álbum com nome comprido de verdade', cover: `https://lh3.googleusercontent.com/${'a'.repeat(120)}=w544-h544`, url: `https://music.youtube.com/watch?v=${t.videoId}` }));
+  const answer = await send({ playlist: { name: 'Grande', tracks: big }, replyTo: sent.json.playlist.id });
+  assert.equal(answer.status, 201);
+  const ev2 = await appB.next((e) => e.t === 'delivery' && e.delivery.id === answer.json.playlist.id);
+  assert.equal(ev2.delivery.playlist.tracks.length, 300);
+  assert.equal(ev2.delivery.replyTo, sent.json.playlist.id);
+  appB.close();
+});
+
 test('quem estava com o app fechado busca na caixa; o ack apaga só as suas', async () => {
   const a = await person();
   const b = await person();

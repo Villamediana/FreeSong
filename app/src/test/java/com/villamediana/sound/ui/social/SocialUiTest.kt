@@ -335,6 +335,49 @@ class SocialUiTest {
     }
 
     @Test
+    fun aPlaylistInTheConversationIsACardThatOpens() {
+        val day = java.time.LocalDate.now().atTime(10, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val songs = listOf(song(1, "Oceano", "Djavan"), song(2, "Trem-Bala", "Ana Vilela"), song(3, "Velha Infância", "Tribalistas"))
+        val list = SharedSong(
+            id = 7, friendId = "uana", direction = SharedSong.IN, deliveryId = 7, videoId = songs[0].videoId, title = "Pra estrada", artist = "",
+            at = day, seen = true, kind = SharedSong.PLAYLIST, text = com.villamediana.sound.social.PlaylistRef.encode(songs),
+        )
+        var played: SharedSong? = null
+        compose.setContent {
+            PageHost {
+                ChatPage(
+                    friend = ana, messages = listOf(text(1, SharedSong.OUT, "Me manda umas pra viagem", day - 60_000), list), pending = emptyList(),
+                    draft = "", onDraft = {}, snackbar = com.villamediana.sound.ui.detail.rememberDetailSnackbar(),
+                    onSend = {}, onPickSong = {}, onPlay = { played = it }, onReact = { _, _ -> }, onOpenFriend = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Pra estrada").assertExists()
+        compose.onNodeWithText("PLAYLIST").assertExists()
+        compose.onNodeWithText("3 músicas").assertExists()
+        shot("social-chat-playlist")
+        compose.onNodeWithText("Pra estrada").performClick()
+        assertEquals(7L, played?.id)
+    }
+
+    @Test
+    fun aPlaylistFromAFriendOpensWithItsSongs() {
+        val songs = listOf(song(1, "Oceano", "Djavan"), song(2, "Trem-Bala", "Ana Vilela"))
+        val list = SharedSong(
+            id = 7, friendId = "uana", direction = SharedSong.IN, deliveryId = 7, videoId = songs[0].videoId, title = "Pra estrada", artist = "",
+            at = day, seen = true, kind = SharedSong.PLAYLIST, text = com.villamediana.sound.social.PlaylistRef.encode(songs),
+        )
+        compose.setContent {
+            PageHost { SharedPlaylistSheet(list, friendName = "Ana Lima", onDismiss = {}, onOpen = {}) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("De Ana Lima · 2 músicas").assertExists()
+        compose.onNodeWithText("Trem-Bala").assertExists()
+        compose.onNodeWithText("Salvar na biblioteca").assertExists()
+        shot("social-chat-playlist-open")
+    }
+
+    @Test
     fun anEmptyConversationInvitesTheFirstMessage() {
         var pending by androidx.compose.runtime.mutableStateOf(listOf(PendingText(1, "oi!")))
         compose.setContent {

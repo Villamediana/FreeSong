@@ -4,7 +4,9 @@ import com.villamediana.sound.data.db.Track
 import com.villamediana.sound.online.RemoteTrack
 import com.villamediana.sound.online.YouTubeLinks
 import com.villamediana.sound.playback.OnlineItem
+import com.villamediana.sound.data.db.SharedSong
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** JSON of the relay (unknown fields ignored: the server may grow). */
@@ -132,6 +134,43 @@ data class SongRef(
     }
 }
 
+/**
+ * A playlist as it travels to a friend: its name and its songs. In the conversation its songs are
+ * kept as [encode]d JSON in the message's text (the title is the name), so the vault, the web and
+ * older phones carry it untouched — an older phone shows it as a song: the first one, with the name.
+ */
+@Serializable
+data class PlaylistRef(val name: String, val tracks: List<SongRef>) {
+    companion object {
+        /** The relay takes up to this many songs… */
+        const val MAX_SONGS = 300
+        const val MAX_NAME = 100
+        /** …in up to 192 KB: this leaves room for the rest of the request. */
+        const val MAX_BYTES = 180_000
+
+        /**
+         * What goes to the friend: the songs that play anywhere (a YouTube id), each once, without
+         * what the other phone works out by itself, as many as fit. Null when no song can go.
+         */
+        fun of(name: String, songs: List<SongRef>): PlaylistRef? {
+            val clean = name.trim().take(MAX_NAME).ifBlank { "…" }
+            var list = songs.filter { it.videoId.isNotBlank() }.distinctBy { it.videoId }.take(MAX_SONGS).map { it.compact() }
+            while (list.isNotEmpty() && encode(list).toByteArray().size > MAX_BYTES) list = list.dropLast(maxOf(1, list.size / 10))
+            return if (list.isEmpty()) null else PlaylistRef(clean, list)
+        }
+
+        fun encode(songs: List<SongRef>): String = RelayJson.encodeToString(ListSerializer(SongRef.serializer()), songs)
+
+        /** The songs kept in a message's text (none when it isn't a playlist's). */
+        fun decode(text: String?): List<SongRef> = if (text.isNullOrBlank()) emptyList() else runCatching {
+            RelayJson.decodeFromString(ListSerializer(SongRef.serializer()), text)
+        }.getOrDefault(emptyList()).filter { it.videoId.isNotBlank() && it.title.isNotBlank() }
+    }
+}
+
+/** The songs of a playlist message, in order (empty for any other message). */
+val SharedSong.playlistSongs: List<SongRef> get() = if (isPlaylist) PlaylistRef.decode(text) else emptyList()
+
 @Serializable
 data class FriendRequest(val requestId: Long, val at: Long, val user: Profile)
 
@@ -150,7 +189,7 @@ data class UsersPage(val users: List<Profile> = emptyList(), val next: Int? = nu
 data class Delivery(
     val id: Long,
     /**
-     * "share" (a song: [track]), "text" ([text]), "voice" ([voice]; its audio is fetched before the
+     * "share" (a song: [track]), "playlist" ([playlist]), "text" ([text]), "voice" ([voice]; its audio is fetched before the
      * ack), "edit" (the new [text] of the message [ref]) or "reaction" ([emoji] on the message [ref];
      * "" takes it back).
      */
@@ -162,6 +201,7 @@ data class Delivery(
     val ref: Long? = null,
     val emoji: String? = null,
     val voice: VoiceInfo? = null,
+    val playlist: PlaylistRef? = null,
     /** The message this one answers (its delivery id, the same on both phones). */
     val replyTo: Long? = null,
 )

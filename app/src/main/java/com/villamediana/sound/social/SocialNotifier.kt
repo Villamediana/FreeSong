@@ -44,7 +44,7 @@ object SocialNotifier {
     )
 
     /**
-     * One notification per friend: a new message (a song or a text) replaces the last one from
+     * One notification per friend: a new message (a song, a playlist or a text) replaces the last one from
      * them; tapping it opens the conversation. [quiet] while the app is open.
      */
     fun message(context: Context, from: Profile, d: Delivery, quiet: Boolean = false) {
@@ -53,6 +53,8 @@ object SocialNotifier {
         val (title, text) = when {
             d.kind == "text" && d.text != null -> from.name to d.text
             d.kind == "voice" && voice != null -> from.name to context.getString(R.string.social_notif_voice, clock(voice.ms))
+            d.kind == "playlist" && d.playlist != null -> context.getString(R.string.social_notif_playlist_title, from.name) to
+                d.playlist.name + " · " + com.villamediana.sound.ui.components.songCount(context.resources, d.playlist.tracks.size)
             song != null -> context.getString(R.string.social_notif_song_title, from.name) to
                 listOf(song.title, song.artist).filter { it.isNotBlank() }.joinToString(" · ")
             else -> return

@@ -78,6 +78,53 @@ class SharedSongsTest {
         assertEquals(2, songs.thread("uana").first().size)
     }
 
+    @Test fun aPlaylistIsOneMessageWithItsSongs() = runBlocking {
+        val list = PlaylistRef("Estrada", listOf(song(1), song(2), song(3)))
+        assertTrue(songs.keep(Delivery(30, "playlist", "uana", 1_000, playlist = list, replyTo = 7)))
+        assertFalse(songs.keep(Delivery(30, "playlist", "uana", 1_000, playlist = list))) // the same one again
+        assertFalse(songs.keep(Delivery(31, "playlist", "uana", 2_000, playlist = PlaylistRef("Vazia", emptyList()))))
+        assertFalse(songs.keep(Delivery(32, "playlist", "uana", 2_000)))
+        val m = songs.thread("uana").first().single()
+        assertTrue(m.isPlaylist)
+        assertFalse(m.isSong)
+        assertEquals("Estrada", m.title)
+        assertEquals(7L, m.replyTo)
+        // The first song stands for it (an older phone shows it as that song, with the name).
+        assertEquals(song(1).videoId, m.videoId)
+        assertEquals(song(1).cover, m.cover)
+        assertEquals(listOf(song(1), song(2), song(3)).map { it.videoId }, m.playlistSongs.map { it.videoId })
+        assertEquals("Música 2", m.playlistSongs[1].title)
+        // A correction can't touch it (only texts are corrected).
+        songs.keep(Delivery(33, "edit", "uana", 3_000, text = "[]", ref = 30))
+        assertEquals(3, db.sharedSongs().find("uana", 30)!!.playlistSongs.size)
+        // Any other message has no songs of a playlist.
+        songs.keep(Delivery(34, "share", "uana", 4_000, song(4)))
+        assertTrue(db.sharedSongs().find("uana", 34)!!.playlistSongs.isEmpty())
+    }
+
+    @Test fun whatOfAPlaylistGoesToAFriend() {
+        val local = song(9).copy(videoId = "")
+        val p = PlaylistRef.of("  Estrada  ", listOf(song(1), local, song(2), song(1)))!!
+        // Only what plays elsewhere, each once, in order.
+        assertEquals("Estrada", p.name)
+        assertEquals(listOf(song(1).videoId, song(2).videoId), p.tracks.map { it.videoId })
+        // What the friend's phone works out by itself doesn't travel.
+        val plain = SongRef("abcdefghijk", "Sem capa", "Banda", cover = SongRef.thumbnailOf("abcdefghijk"), url = "https://music.youtube.com/watch?v=abcdefghijk")
+        val sent = PlaylistRef.of("x", listOf(plain))!!.tracks.single()
+        assertNull(sent.cover)
+        assertNull(sent.url)
+        // Nothing that plays elsewhere: nothing goes.
+        assertNull(PlaylistRef.of("Só aqui", listOf(local)))
+        // Up to 300 songs, and no more than the relay takes.
+        assertEquals(PlaylistRef.MAX_SONGS, PlaylistRef.of("Grande", (1..400).map(::song))!!.tracks.size)
+        val heavy = (1..300).map { song(it).copy(title = "t".repeat(200), artist = "a".repeat(200), album = "b".repeat(200), cover = "https://lh3.googleusercontent.com/" + "c".repeat(400)) }
+        val fit = PlaylistRef.of("Pesada", heavy)!!
+        assertTrue(fit.tracks.isNotEmpty() && fit.tracks.size < 300)
+        assertTrue(PlaylistRef.encode(fit.tracks).toByteArray().size <= PlaylistRef.MAX_BYTES)
+        // A broken text is no playlist.
+        assertTrue(PlaylistRef.decode("{oops").isEmpty())
+    }
+
     @Test fun yourReactionThatDoesNotGoIsPutBack() = runBlocking {
         songs.keep(Delivery(20, "text", "uana", 1_000, text = "oi"))
         val m = db.sharedSongs().find("uana", 20)!!

@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -98,6 +99,8 @@ import com.villamediana.sound.ui.sheets.PlaylistContext
 import com.villamediana.sound.ui.sheets.SheetTitle
 import com.villamediana.sound.ui.sheets.SoundSheet
 import com.villamediana.sound.ui.sheets.SoundTextField
+import com.villamediana.sound.ui.social.SendPlaylistSheet
+import com.villamediana.sound.ui.social.canSendPlaylist
 import com.villamediana.sound.ui.theme.Dimens
 import com.villamediana.sound.ui.theme.LocalBottomInset
 import com.villamediana.sound.ui.theme.SoundColors
@@ -224,6 +227,8 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var editingInfo by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var sendingToFriend by rememberSaveable { mutableStateOf(false) }
+    val friends by graph.social.friends.collectAsStateWithLifecycle()
     var dragStartIndex by remember { mutableIntStateOf(-1) }
 
     BackHandler(enabled = editing) { editing = false }
@@ -310,6 +315,10 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
                     add(MenuItem(Icons.Rounded.Edit, res.getString(R.string.sheet_edit_info_title)) { editingInfo = true })
                     if (entries.size > 1) add(MenuItem(Icons.Rounded.SwapVert, res.getString(R.string.detail_menu_reorder)) { editing = true })
                     addAll(queueMenuItems(tracks, res, snackbar.feedback) { sheets.addToPlaylist = it })
+                    // The whole playlist into a friend's conversation (the songs only on this phone stay out).
+                    if (friends.friends.isNotEmpty() && canSendPlaylist(tracks)) {
+                        add(MenuItem(Icons.AutoMirrored.Rounded.Send, res.getString(R.string.sheet_send_friend)) { sendingToFriend = true })
+                    }
                     playlist.sourceUrl?.takeIf { it.startsWith("http") }?.let { url ->
                         // Imported from YouTube: share the original playlist's link.
                         add(MenuItem(Icons.Rounded.Share, res.getString(R.string.detail_menu_share)) {
@@ -325,6 +334,9 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
                     items = items,
                     onDismiss = { sheets.menuOpen = false },
                 )
+            }
+            if (sendingToFriend) {
+                SendPlaylistSheet(summary.name, tracks = { tracks }, feedback = snackbar.feedback, onDismiss = { sendingToFriend = false })
             }
             if (editingInfo) {
                 PlaylistInfoSheet(PlaylistInfoTarget.Local(summary.id), onDismiss = { editingInfo = false })

@@ -174,6 +174,23 @@ class RelayClientTest {
     }
 
     @Test
+    fun aPlaylistGoesWholeToAFriend() = runBlocking {
+        val a = Phone().register()
+        val b = Phone().register()
+        friends(a, b)
+        val list = PlaylistRef.of("Estrada", (1..3).map(::song))!!
+        val sent = a.api.sendPlaylist(b.me.id, list)
+        val d = b.api.mailbox().deliveries.single()
+        assertEquals(sent.id, d.id)
+        assertEquals("playlist", d.kind)
+        assertEquals("Estrada", d.playlist!!.name)
+        assertEquals((1..3).map { song(it).videoId }, d.playlist!!.tracks.map { it.videoId })
+        assertEquals(200_000L, d.playlist!!.tracks.first().durationMs)
+        b.api.ack(listOf(d.id))
+        assertTrue(b.api.mailbox().deliveries.isEmpty())
+    }
+
+    @Test
     fun aJamOverTheLiveLineWithTheRelaysClock() = runBlocking {
         val a = Phone().register()
         val b = Phone().register()

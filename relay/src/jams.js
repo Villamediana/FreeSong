@@ -57,6 +57,27 @@ export function cleanTrack(raw) {
   };
 }
 
+/** Playlist mandada pra um amigo: até esse tanto de músicas (o resto o app nem manda). */
+export const MAX_PLAYLIST_SONGS = 300;
+
+/**
+ * Uma playlist como o app manda pro amigo: o nome e as músicas (as que não servem ficam de fora,
+ * repetidas também). Null se não sobra nome ou música.
+ */
+export function cleanPlaylist(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.tracks)) return null;
+  const name = cleanText(raw.name, 100);
+  if (!name || raw.tracks.length > MAX_PLAYLIST_SONGS) return null;
+  const seen = new Set();
+  const tracks = [];
+  for (const t of raw.tracks.map(cleanTrack)) {
+    if (!t || seen.has(t.videoId)) continue;
+    seen.add(t.videoId);
+    tracks.push(t);
+  }
+  return tracks.length ? { name, tracks } : null;
+}
+
 /**
  * Confere uma mudança do que toca contra o estado [current]: a fila (se veio), o índice, a posição
  * e o play. Devolve o novo {queue, index, positionMs, playing} ou null se não serve.
