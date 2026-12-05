@@ -330,7 +330,7 @@ test('playlist pro amigo: nome e músicas limpos, chega na hora e responde', asy
   assert.equal((await send({ playlist: { name: '  ', tracks: list(2) } })).status, 400);
   assert.equal((await send({ playlist: { name: 'Estrada', tracks: [] } })).status, 400);
   assert.equal((await send({ playlist: { name: 'Estrada', tracks: [{ title: 'sem vídeo' }] } })).status, 400);
-  assert.equal((await send({ playlist: { name: 'Estrada', tracks: list(301) } })).status, 400);
+  assert.equal((await send({ playlist: { name: 'Estrada', tracks: list(5001) } })).status, 400);
   assert.equal((await send({ playlist: ['x'] })).status, 400);
   const appB = await online(b);
   const sent = await send({ playlist: { name: ' Estrada\u200b ', tracks: [...list(2), { title: 'ruim' }, track(1), { ...track(3), cover: 'https://evil.example/c.jpg' }] } });
@@ -341,14 +341,31 @@ test('playlist pro amigo: nome e músicas limpos, chega na hora e responde', asy
   assert.equal(ev.delivery.playlist.name, 'Estrada');
   assert.deepEqual(ev.delivery.playlist.tracks.map((t) => t.videoId), [track(1), track(2), track(3)].map((t) => t.videoId));
   assert.equal(ev.delivery.playlist.tracks[2].cover, undefined);
-  // 300 músicas com capa, álbum e link cabem; e dá pra responder com ela.
-  const big = list(300).map((t) => ({ ...t, album: 'Um álbum com nome comprido de verdade', cover: `https://lh3.googleusercontent.com/${'a'.repeat(120)}=w544-h544`, url: `https://music.youtube.com/watch?v=${t.videoId}` }));
+  // 5000 músicas com capa e álbum cabem; e dá pra responder com ela.
+  const big = list(5000).map((t) => ({ ...t, album: 'Um álbum com nome comprido de verdade', cover: `https://lh3.googleusercontent.com/${'a'.repeat(120)}=w544-h544` }));
   const answer = await send({ playlist: { name: 'Grande', tracks: big }, replyTo: sent.json.playlist.id });
   assert.equal(answer.status, 201);
   const ev2 = await appB.next((e) => e.t === 'delivery' && e.delivery.id === answer.json.playlist.id);
-  assert.equal(ev2.delivery.playlist.tracks.length, 300);
+  assert.equal(ev2.delivery.playlist.tracks.length, 5000);
   assert.equal(ev2.delivery.replyTo, sent.json.playlist.id);
   appB.close();
+});
+
+test('playlists esperando uma pessoa têm teto: a caixa dela não enche de playlist', async () => {
+  const a = await person();
+  const b = await person();
+  await friends(a, b);
+  const fat = Array.from({ length: 5000 }, (_, i) => ({ ...track(i + 1), title: 'x'.repeat(40), artist: 'y'.repeat(20), cover: `https://lh3.googleusercontent.com/${'a'.repeat(120)}` }));
+  let status = 201;
+  let sent = 0;
+  while (status === 201 && sent < 40) {
+    status = (await api('POST', '/v1/playlists', { token: a.token, body: { to: b.id, playlist: { name: `L${sent}`, tracks: fat } } })).status;
+    if (status === 201) sent++;
+  }
+  assert.equal(status, 429);
+  assert.ok(sent >= 10 && sent < 30, `mandou ${sent}`);
+  // Uma música ainda chega.
+  assert.equal((await api('POST', '/v1/shares', { token: a.token, body: { to: b.id, track: track(1) } })).status, 201);
 });
 
 test('quem estava com o app fechado busca na caixa; o ack apaga só as suas', async () => {

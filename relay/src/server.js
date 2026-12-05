@@ -23,12 +23,14 @@ import { ASSET_LINKS, PAGE_CSP, page as linkPage, target as linkTarget } from '.
 import { Computers } from './computers.js';
 import { Passes } from './pass.js';
 
-export const VERSION = '1.11.0';
+export const VERSION = '1.12.0';
 /** O nome público do servidor: é pra ele que o "Abrir no FreeSong" da página de um link aponta. */
 const PUBLIC_HOST = process.env.PUBLIC_HOST || 'freesong.simplyonegoal.com';
 const JSON_LIMIT = 64 * 1024;
-/** Playlist mandada pra um amigo: até 300 músicas com nome, artista, álbum e capa. */
-const PLAYLIST_JSON_LIMIT = 192 * 1024;
+/** Playlist mandada pra um amigo: até 5000 músicas com nome, artista, álbum e capa. */
+export const PLAYLIST_JSON_LIMIT = 1792 * 1024;
+/** Playlists esperando uma pessoa buscar (o resto da caixa é pequeno). */
+export const PLAYLIST_PENDING_LIMIT = 24 * 1024 * 1024;
 const AVATAR_LIMIT = 600 * 1024;
 /** Mensagem de voz: AAC em MP4 (o app grava ~24 kbps, até 5 min ≈ 0,9 MB). */
 export const VOICE_LIMIT = 1536 * 1024;
@@ -829,6 +831,7 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
     const playlist = cleanPlaylist(b.playlist);
     if (!playlist) throw new HttpError(400, 'invalid_playlist');
     const reply = replyOf(b.replyTo);
+    if (store.pendingPlaylistBytes(to) >= PLAYLIST_PENDING_LIMIT) throw new HttpError(429, 'inbox_full');
     return { status: 201, body: { playlist: deliver(me, to, 'playlist', { playlist, ...reply }, limits.playlists) } };
   });
 
