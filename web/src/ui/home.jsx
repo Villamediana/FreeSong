@@ -1,9 +1,9 @@
-// A Início: a saudação com os atalhos (curtidas, playlists, mixes), "Feitos pra você", tocadas
-// recentemente, suas playlists e o que está em alta no YouTube Music.
+// A Início, igual à do app: a saudação, "Suas músicas", "Feitos pra você", "Descobertas pra você",
+// "Porque você curte", "Seus gêneros" e o botão de escolher os gêneros.
 import { useEffect, useMemo, useState } from 'react';
-import { recent } from '../core/taste.js';
+import { artistKey, GENRES, topSongs } from '../core/taste.js';
 import { fromV } from '../core/vault.js';
-import { Collage, Cover, Icon, PlayBtn, sized, useApp, useLoad, useWatch } from './kit.jsx';
+import { Dialog, Icon, useApp, useWatch } from './kit.jsx';
 import { Card, Shelf } from './songs.jsx';
 
 function greeting(t) {
@@ -35,15 +35,89 @@ function MixCard({ plan }) {
   );
 }
 
-/** Um atalho largo da saudação (capa pequena, nome, play que aparece). */
-function Tile({ title, cover, covers, href, onPlay, icon }) {
+/** "Suas músicas": as curtidas e as das playlists, num aleatório que puxa as que você mais ouve. */
+function yourMusic(v, now) {
+  const seen = new Set();
+  const songs = [];
+  for (const l of [...v.likes].sort((a, b) => b.at - a.at)) if (!seen.has(l.s.i)) { seen.add(l.s.i); songs.push(fromV(l.s)); }
+  for (const p of v.lists) for (const x of p.s) if (!seen.has(x.i)) { seen.add(x.i); songs.push(fromV(x)); }
+  const rank = new Map(topSongs(v, now, 400).map((s, i) => [s.videoId, i]));
+  // Um sorteio com peso (Efraimidis): as mais ouvidas tendem a vir antes, todas entram uma vez.
+  const keyed = songs.map((s) => {
+    const r = rank.get(s.videoId);
+    const w = r == null ? 1 : 1 + 4 / (1 + r / 10);
+    return [Math.log(1 - Math.random()) / w, s];
+  }).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  // O mesmo artista não toca duas seguidas quando dá pra evitar.
+  const out = [];
+  const left = keyed;
+  while (left.length) {
+    const prev = out.length ? artistKey(out[out.length - 1].artist) : null;
+    const at = left.slice(0, 6).findIndex((s) => artistKey(s.artist) !== prev);
+    out.push(left.splice(at < 0 ? 0 : at, 1)[0]);
+  }
+  return out;
+}
+
+function YourMusicHero({ v }) {
   const app = useApp();
+  const p = useWatch(app.player);
+  const active = p.source?.kind === 'mine' && !!p.current;
+  const playing = active && p.playing;
+  const go = () => {
+    if (active) return app.player.toggle();
+    const list = yourMusic(v, Date.now());
+    if (list.length) app.playFrom(list, 0, { kind: 'mine', id: 'mine', title: app.t('yourMusic') });
+  };
   return (
-    <a className="tile" href={href}>
-      {covers ? <Collage covers={covers.map((c) => sized(c, 120))} size={56} /> : cover ? <Cover src={sized(cover, 120)} size={56} /> : <span className="tile-icon"><Icon name={icon} size={24} fill={icon === 'heart'} /></span>}
-      <span className="tile-title">{title}</span>
-      {onPlay ? <span className="tile-play"><PlayBtn size="sm" label={app.t('play')} onClick={onPlay} /></span> : null}
-    </a>
+    <button type="button" className="hero-mine" onClick={go}>
+      <span className="hero-mine-title">{app.t('yourMusic')}</span>
+      <span className="hero-mine-play"><Icon name={playing ? 'pause' : 'play'} fill size={22} /></span>
+    </button>
+  );
+}
+
+/** "Descobertas pra você": músicas novas (uma fileira de músicas; tocar uma toca a fileira dali). */
+function DiscoverRow() {
+  const app = useApp();
+  const [mix, setMix] = useState(null);
+  useEffect(() => {
+    let live = true;
+    app.mixes.get('discover').then((m) => { if (live) setMix(m); }, () => {});
+    return () => { live = false; };
+  }, []);
+  const songs = mix?.tracks ?? [];
+  if (!songs.length) return null;
+  const title = app.t('discoverForYou');
+  const play = (i) => app.playFrom(songs, i, { kind: 'mix', id: 'discover', title });
+  return (
+    <Shelf title={title} sub={app.t('discoverSub')}>
+      {songs.slice(0, 20).map((s, i) => <Card key={s.videoId} item={{ ...s, subtitle: s.artist }} onOpen={() => play(i)} onPlay={() => play(i)} />)}
+    </Shelf>
+  );
+}
+
+/** Escolher os gêneros (os mesmos do app; vão pro cofre e o celular vê). */
+function GenrePicker({ v, onClose }) {
+  const app = useApp();
+  const [ids, setIds] = useState(() => new Set(v.gen?.c ? v.gen.ids : []));
+  const flip = (id) => setIds((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <Dialog title={app.t('pickTitle')} onClose={onClose}>
+      {(leave) => (
+        <>
+          <p className="dialog-sub">{app.t('pickSub')}</p>
+          <div className="chips">
+            {GENRES.map((g) => (
+              <button key={g.id} type="button" className={`chip${ids.has(g.id) ? ' on' : ''}`} aria-pressed={ids.has(g.id)} onClick={() => flip(g.id)}>{g.label[app.lang] ?? g.label.pt}</button>
+            ))}
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="pill on" onClick={() => { app.pickGenres(GENRES.filter((g) => ids.has(g.id)).map((g) => g.id)); leave(); }}>{app.t('pickContinue')}</button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -51,55 +125,45 @@ export function Home() {
   const app = useApp();
   const sync = useWatch(app.sync);
   const v = sync.data;
-  const plans = useMemo(() => app.mixes.plan(), [sync.status.synced, v.plays.length > 0, v.likes.length > 0, v.gen?.at]);
-  const recents = useMemo(() => recent(v, 16), [v.plays]);
-  const lists = [...v.lists].sort((a, b) => (b.p - a.p) || b.up - a.up);
-  const explore = useLoad(() => app.api.explore(), [app.lang]);
-  const liked = [...v.likes].sort((a, b) => b.at - a.at).map((l) => fromV(l.s));
-  const tiles = [
-    liked.length ? { key: 'liked', title: app.t('likedSongs'), icon: 'heart', href: '#/liked', play: () => app.playFrom(liked, 0, { kind: 'liked', title: app.t('likedSongs') }) } : null,
-    ...lists.slice(0, 5).map((p) => ({ key: p.k, title: p.n, covers: p.s.length >= 4 ? p.s.map((s) => s.c) : null, cover: p.s[0]?.c, icon: 'queue', href: `#/list/${p.k}`, play: p.s.length ? () => app.playFrom(p.s.map(fromV), 0, { kind: 'list', id: p.k, title: p.n }) : null })),
-    ...plans.slice(0, 2).map((m) => ({ key: m.id, title: app.mixTitle(m), icon: 'spark', covers: m.covers?.length >= 4 ? m.covers : null, cover: m.covers?.[0], href: `#/mix/${encodeURIComponent(m.id)}` })),
-  ].filter(Boolean).slice(0, 6);
+  const [picking, setPicking] = useState(false);
+  const plan = useMemo(() => app.mixes.plan(), [sync.status.synced, v.plays.length, v.likes.length, v.gen?.at]);
+  const empty = !v.plays.length && !v.likes.length && !v.lists.some((p) => p.s.length);
 
+  if (empty && sync.status.synced) {
+    return (
+      <div className="page home home-empty">
+        <Icon name="spark" size={44} />
+        <h1>{app.t('homeEmptyLine')}</h1>
+        <a className="pill on" href="#/search"><Icon name="search" size={17} /> {app.t('homeEmptyAction')}</a>
+      </div>
+    );
+  }
   return (
     <div className="page home">
       <div className="hello">
         <h1>{greeting(app.t)}</h1>
-        {tiles.length ? <div className="tiles">{tiles.map((x) => <Tile key={x.key} title={x.title} cover={x.cover} covers={x.covers} icon={x.icon} href={x.href} onPlay={x.play} />)}</div> : null}
+        <YourMusicHero v={v} />
       </div>
-      {!v.plays.length && !v.likes.length && sync.status.synced ? (
-        <div className="hint-card">
-          <Icon name="spark" size={22} />
-          <p>{app.t('homeEmpty')}</p>
-        </div>
-      ) : null}
-      {plans.length ? (
+      {plan.made.length ? (
         <Shelf title={app.t('madeForYou')}>
-          {plans.map((p) => <MixCard key={p.id} plan={p} />)}
+          {plan.made.map((p) => <MixCard key={p.id} plan={p} />)}
         </Shelf>
       ) : null}
-      {recents.length ? (
-        <Shelf title={app.t('recentlyPlayed')} more="#/history">
-          {recents.map((s) => <Card key={s.videoId} item={{ ...s, subtitle: s.artist }} />)}
+      {plan.discover ? <DiscoverRow /> : null}
+      {plan.because.length ? (
+        <Shelf title={app.t('becauseRow')}>
+          {plan.because.map((p) => <MixCard key={p.id} plan={p} />)}
         </Shelf>
       ) : null}
-      {lists.length ? (
-        <Shelf title={app.t('yourPlaylists')} more="#/library">
-          {lists.map((p) => (
-            <Card
-              key={p.k}
-              item={{ kind: 'list', id: p.k, title: p.n, subtitle: app.t('songsCount', p.s.length), covers: p.s.length >= 4 ? p.s.map((s) => s.c) : null, cover: p.s[0]?.c }}
-              onPlay={p.s.length ? () => app.playFrom(p.s.map(fromV), 0, { kind: 'list', id: p.k, title: p.n }) : undefined}
-            />
-          ))}
+      {plan.genres.length ? (
+        <Shelf title={app.t('genresRow')}>
+          {plan.genres.map((p) => <MixCard key={p.id} plan={p} />)}
         </Shelf>
       ) : null}
-      {(explore.data?.shelves ?? []).map((sh) => (
-        <Shelf key={sh.title} title={sh.title}>
-          {sh.items.map((it) => <Card key={it.videoId ?? `${it.kind}:${it.id}`} item={it.videoId ? { ...it, subtitle: it.artist } : it} />)}
-        </Shelf>
-      ))}
+      <div className="home-genres">
+        <button type="button" className="pill" onClick={() => setPicking(true)}><Icon name="tune" size={17} /> {app.t(v.gen?.c && v.gen.ids.length ? 'editGenres' : 'pickGenres')}</button>
+      </div>
+      {picking ? <GenrePicker v={v} onClose={() => setPicking(false)} /> : null}
     </div>
   );
 }

@@ -3,10 +3,16 @@
 // que nunca sai do lugar no DOM (mover um iframe recarrega ele): só muda de posição e tamanho.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Cover, Icon, IconBtn, Loading, sized, time, useApp, useWatch } from './kit.jsx';
+import { Artists } from './songs.jsx';
 import { recent } from '../core/taste.js';
 import { fromV } from '../core/vault.js';
 
 /** O lugar do vídeo: segue o "buraco" do painel quando ele está aberto; senão, fica pequeno no canto. */
+/** Quanto o vídeo espera tocando antes de aparecer (o ícone do YouTube no meio já sumiu). */
+const SHOW_AFTER_MS = 1100;
+/** Quanto o vídeo fica escondido ao mudar de lugar. */
+const MOVE_MS = 450;
+
 export function VideoDock({ slot, barSlot, host, open }) {
   const app = useApp();
   const player = useWatch(app.player);
@@ -22,6 +28,15 @@ export function VideoDock({ slot, barSlot, host, open }) {
       const b = barSlot?.current;
       const rb = b?.getBoundingClientRect();
       const at = s && r && r.width > 40 && s.offsetParent !== null ? r : b && rb && rb.width > 20 && b.offsetParent !== null ? rb : null;
+      // Mudando de lugar (o painel abriu ou fechou), o vídeo some por um instante enquanto o YouTube se
+      // ajusta ao novo tamanho: sem a piscada preta (embaixo fica a capa).
+      const mode = at ? (at === rb ? 'bar' : 'panel') : 'mini';
+      if (el.dataset.mode && el.dataset.mode !== mode) {
+        el.classList.add('moving');
+        clearTimeout(el.movingTimer);
+        el.movingTimer = setTimeout(() => el.classList.remove('moving'), MOVE_MS);
+      }
+      el.dataset.mode = mode;
       if (at) {
         Object.assign(el.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
         el.classList.remove('mini');
@@ -57,14 +72,15 @@ export function VideoDock({ slot, barSlot, host, open }) {
   useEffect(() => {
     host.current?.classList.toggle('empty', !has);
   }, [has]);
-  // Parada, a caixinha do vídeo (fora do painel) sai de cena: some depois de um instante (uma pausa
-  // curta não pisca) e volta assim que toca. Só a opacidade: o player do YouTube continua lá.
+  // O vídeo só aparece tocando, e um instante depois de começar: os ícones de play/pause que o YouTube
+  // mostra no meio ao parar e ao voltar nunca aparecem (parado, fica a capa embaixo). Só a opacidade:
+  // o player do YouTube continua lá.
   const playing = !!player.playing;
   useEffect(() => {
     const el = host.current;
     if (!el) return undefined;
-    if (playing) { el.classList.remove('resting'); return undefined; }
-    const t = setTimeout(() => el.classList.add('resting'), 1200);
+    if (!playing) { el.classList.add('resting'); return undefined; }
+    const t = setTimeout(() => el.classList.remove('resting'), SHOW_AFTER_MS);
     return () => clearTimeout(t);
   }, [playing]);
   return null;
@@ -132,8 +148,8 @@ function QueueRow({ song, current = false, onPlay, onRemove }) {
         {!current ? <span className="qrow-play"><Icon name="play" fill size={14} /></span> : null}
       </button>
       <div className="row-main">
-        <span className="row-title">{song.title}</span>
-        <span className="artists">{song.artist}</span>
+        <span className="row-title click" onClick={current ? undefined : onPlay}>{song.title}</span>
+        <Artists song={song} />
       </div>
       {onRemove ? <IconBtn icon="close" label={app.t('removeFromQueue')} size={16} kind="row-more" onClick={onRemove} /> : null}
     </div>
@@ -194,12 +210,12 @@ export function NowPlaying({ slot, tab, setTab, onClose }) {
         <IconBtn icon="close" label={app.t('close')} size={18} onClick={onClose} />
       </div>
       <div className="np-scroll">
-        {s ? <div className="np-video" ref={slot} /> : null}
+        {s ? <div className="np-video" ref={slot}>{s.cover ? <img className="np-video-cover" src={sized(s.cover, 640)} alt="" referrerPolicy="no-referrer" draggable={false} /> : null}</div> : null}
         {s ? (
           <div className="np-info">
             <div className="row-main">
               <span className="np-title">{s.title}</span>
-              <span className="artists">{s.artists?.find((a) => a.id) ? <a href={`#/artist/${s.artists.find((a) => a.id).id}`}>{s.artist}</a> : s.artist}</span>
+              <Artists song={s} />
             </div>
             <IconBtn icon="heart" fill={app.isLiked(s.videoId)} kind={`like${app.isLiked(s.videoId) ? ' liked' : ''}`} label={app.t('like')} onClick={() => app.toggleLike(s)} />
           </div>
@@ -249,7 +265,6 @@ export function PlayerBar({ panel, togglePanel, tab, setTab, barSlot }) {
   useWatch(app.sync);
   const s = p.current;
   const liked = s ? app.isLiked(s.videoId) : false;
-  const firstArtist = s?.artists?.find((a) => a.id);
   return (
     <footer className={`bar${s ? '' : ' idle'}`}>
       <div className="bar-now">
@@ -259,8 +274,9 @@ export function PlayerBar({ panel, togglePanel, tab, setTab, barSlot }) {
               <Cover src={sized(s.cover, 120)} size={56} />
             </button>
             <div className="row-main">
-              <a className="row-title" href={s.albumId ? `#/album/${s.albumId}` : undefined}>{s.title}</a>
-              <span className="artists">{firstArtist ? <a href={`#/artist/${firstArtist.id}`}>{s.artist}</a> : s.artist}</span>
+              {/* O nome abre o "Tocando agora"; o artista, a página dele. */}
+              <button type="button" className="row-title link" onClick={() => togglePanel(true)}>{s.title}</button>
+              <Artists song={s} />
             </div>
             <IconBtn icon="heart" fill={liked} kind={`like${liked ? ' liked' : ''}`} label={liked ? app.t('unlike') : app.t('like')} size={19} onClick={() => app.toggleLike(s)} />
           </>

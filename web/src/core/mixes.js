@@ -3,6 +3,69 @@
 // ela ainda não conhece), um mix por gênero escolhido e "Suas mais ouvidas". O id de um mix diz como
 // refazê-lo (a página do mix abre direto, mesmo depois de recarregar). Guardados enquanto a aba vive.
 import { artistKey, chosenGenres, daily, GENRES, known, topArtists, topSongs, unwanted } from './taste.js';
+import { playSong } from './vault.js';
+
+const DAY = 86_400_000;
+const decay = (age, halfDays) => 0.5 ** (Math.max(0, age) / (halfDays * DAY));
+/** A parte do dia de uma hora (a mesma divisão do app: madrugada, manhã, tarde, noite). */
+export const partOf = (hour) => (hour < 6 ? 'late' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening');
+/** Quantas horas entre duas horas do relógio (23 h e 1 h estão a 2 h). */
+const hours = (a, b) => Math.min(Math.abs(a - b), 24 - Math.abs(a - b));
+/** Músicas do mix: as suas e as novas (dos rádios delas), como no app. */
+const OWN = 14;
+const NEW = 14;
+const SEEDS = 3;
+
+/**
+ * As suas músicas ouvidas perto desta hora (em qualquer dia, as de agora valendo mais), a mais
+ * ouvida primeiro: o "Pra sua manhã" do app (só o que a hora já conhece; nada de outras horas).
+ */
+export function momentSongs(v, now, n = 40) {
+  const hour = new Date(now).getHours();
+  const by = new Map();
+  for (const p of v.plays) {
+    if (p.k) continue;
+    const d = hours(new Date(p.at).getHours(), hour);
+    if (d > 2) continue;
+    const e = by.get(p.i) ?? { score: 0, p };
+    e.score += (p.c ? 1 : 0.6) * (1 - d / 3) * decay(now - p.at, 60);
+    by.set(p.i, e);
+  }
+  return withCovers(v, [...by.values()].sort((a, b) => b.score - a.score).slice(0, n).map((e) => playSong(e.p)));
+}
+
+/**
+ * Os gêneros que a pessoa anda ouvindo (o celular anota o gênero de cada escuta): até três, o mais
+ * ouvido nestes dias primeiro, cada um com as músicas dela desse gênero. Como os "Mix <gênero>" do app.
+ */
+export function genreGroups(v, now, n = 3) {
+  const by = new Map();
+  for (const p of v.plays) {
+    const name = String(p.g ?? '').trim();
+    if (!name || p.k) continue;
+    const key = name.toLowerCase();
+    const g = by.get(key) ?? { key, names: new Map(), heat: 0, songs: new Map() };
+    g.names.set(name, (g.names.get(name) ?? 0) + 1);
+    const w = (p.c ? 1 : 0.6) * decay(now - p.at, 5);
+    g.heat += w;
+    const s = g.songs.get(p.i) ?? { score: 0, p };
+    s.score += (p.c ? 1 : 0.6) * decay(now - p.at, 30);
+    g.songs.set(p.i, s);
+    by.set(key, g);
+  }
+  return [...by.values()]
+    .filter((g) => g.songs.size >= 4)
+    .sort((a, b) => (b.heat + 0.1 * b.songs.size) - (a.heat + 0.1 * a.songs.size))
+    .slice(0, n)
+    .map((g) => ({
+      key: g.key,
+      name: [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0],
+      songs: withCovers(v, [...g.songs.values()].sort((a, b) => b.score - a.score).map((e) => playSong(e.p))),
+    }));
+}
+
+/** O id de um mix de gênero das suas músicas ("foryou:sertanejo"; "foryou:" = todas as suas). */
+const foryouId = (key) => `foryou:${encodeURIComponent(key ?? '')}`;
 
 export class Mixes {
   constructor({ api, sync, clock = () => Date.now() }) {
@@ -10,22 +73,45 @@ export class Mixes {
     this.cache = new Map(); // id → Promise<{id, kind, title, artist?, tracks, covers}>
   }
 
-  /** Os mixes que a Início mostra agora (sem as músicas: cada um carrega quando aparece). */
+  /**
+   * O que a Início mostra agora, nas seções do app (sem as músicas: cada mix carrega quando aparece):
+   * [made] "Feitos pra você" (o do momento primeiro, depois um por gênero que você anda ouvindo, ou
+   * "Seu mix"), [discover] se há gosto pra "Descobertas pra você", [because] "Porque você curte" e
+   * [genres] "Seus gêneros" (os escolhidos).
+   */
   plan() {
     const v = this.sync.data;
     const now = this.clock();
-    const out = [];
     const tops = topSongs(v, now, 30);
     const art = coversOf(v);
     // As capas que já se sabem (das músicas do cofre): o cartão nasce com elas, antes da ponte responder.
     const pics = (songs) => collage(songs.map((s) => ({ ...s, cover: art.get(s.videoId) ?? s.cover })));
+    const made = [];
+    const moment = momentSongs(v, now, 30);
+    if (moment.length >= 5) made.push({ id: 'moment', kind: 'moment', part: partOf(new Date(now).getHours()), covers: pics(moment) });
+    const groups = genreGroups(v, now);
+    for (const g of groups) made.push({ id: foryouId(g.key), kind: 'foryou', genre: g.name, covers: pics(g.songs) });
+    if (!groups.length && tops.length >= 3) made.push({ id: foryouId(''), kind: 'foryou', genre: null, covers: pics(tops) });
+    const because = [];
     for (const a of topArtists(v, now, 4)) {
-      if (a.best) out.push({ id: `because:${a.best.videoId}:${a.name}`, kind: 'because', artist: a.name, covers: pics([a.best, ...tops.filter((s) => artistKey(s.artist) !== artistKey(a.name))]) });
+      if (a.best) because.push({ id: `because:${a.best.videoId}:${a.name}`, kind: 'because', artist: a.name, covers: pics([a.best, ...tops.filter((s) => artistKey(s.artist) !== artistKey(a.name))]) });
     }
-    if (v.likes.length + v.plays.length >= 5) out.splice(1, 0, { id: 'discover', kind: 'discover', covers: pics(daily(tops.slice(0, 20), now, 3, 7)) });
-    for (const g of chosenGenres(v).slice(0, 6)) out.push({ id: `genre:${g.id}`, kind: 'genre', genre: g, covers: [] });
-    if (tops.length >= 8) out.push({ id: 'top', kind: 'top', covers: pics(tops) });
-    return out;
+    const genres = chosenGenres(v).map((g) => ({ id: `genre:${g.id}`, kind: 'genre', genre: g, covers: [] }));
+    return { made, because, genres, discover: v.likes.length + v.plays.length >= 5 };
+  }
+
+  /** As suas [own] (as do dia na frente) e as novas dos rádios das primeiras, alternando. */
+  async mine(v, now, own, salt) {
+    const skip = unwanted(v);
+    // Entre as melhores (o dobro do que entra), um sorteio do dia; na ordem delas (a melhor primeiro).
+    const pool = dedupe(own.filter((s) => !skip.has(s.videoId))).slice(0, OWN * 2);
+    const drawn = new Set(daily(pool, now, OWN, salt));
+    const mineNow = pool.filter((s) => drawn.has(s));
+    const seeds = mineNow.slice(0, SEEDS);
+    const radios = await Promise.all(seeds.map((s) => this.api.radio(s.videoId).catch(() => ({ tracks: [] }))));
+    const mineAll = known(v);
+    const fresh = dedupe(radios.flatMap((r) => r.tracks).filter((s) => !skip.has(s.videoId) && !mineAll.has(s.videoId) && !s.video)).slice(0, NEW);
+    return interleave(mineNow, fresh);
   }
 
   get(id) {
@@ -72,6 +158,16 @@ export class Mixes {
       const q = [g.query, flavours[slot % flavours.length]].filter(Boolean).join(' ');
       const r = await this.api.search(q, 'songs');
       return finish({ id, kind: 'genre', genre: g, tracks: clean(r.items ?? []) });
+    }
+    if (id === 'moment') {
+      return finish({ id, kind: 'moment', part: partOf(new Date(now).getHours()), tracks: await this.mine(v, now, momentSongs(v, now, 40), 11) });
+    }
+    if (id.startsWith('foryou:')) {
+      const key = decodeURIComponent(id.slice(7));
+      const g = key ? genreGroups(v, now, 10).find((x) => x.key === key) : null;
+      if (key && !g) throw new Error('gênero');
+      const own = g ? g.songs : withCovers(v, topSongs(v, now, 60));
+      return finish({ id, kind: 'foryou', genre: g?.name ?? null, tracks: await this.mine(v, now, own, 13) });
     }
     if (id === 'top') return finish({ id, kind: 'top', tracks: withCovers(v, topSongs(v, now, 50)) });
     throw new Error('mix');

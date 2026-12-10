@@ -204,6 +204,10 @@ export function outcome(listenedMs, durationMs) {
 
 /** As mudanças que a página faz (cada uma devolve um cofre novo; o velho não muda). */
 export const edit = {
+  /** Os gêneros escolhidos pra Início (os mesmos ids do app; [c] = a pessoa já respondeu). */
+  genres(v, ids, now) {
+    return { ...v, gen: { c: true, ids: [...new Set(ids)], at: now } };
+  },
   like(v, song, now) {
     return { ...v, likes: [...v.likes.filter((l) => l.s.i !== song.videoId), { s: toV(song), at: now }] };
   },
