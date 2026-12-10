@@ -423,6 +423,8 @@ class PlaybackService : MediaLibraryService() {
         settings = s
         leveler.apply(s.normalizeVolume, player.audioSessionId)
         if (!previous.autoplaySimilar && s.autoplaySimilar) maybeExtend()
+        // Autoplay turned off: the suggestions already showing after the list leave (a smart queue keeps going).
+        if (previous.autoplaySimilar && !s.autoplaySimilar && !smart) dropSuggestions()
     }
 
     private suspend fun libraryTracks(): List<Track> =
@@ -726,6 +728,12 @@ class PlaybackService : MediaLibraryService() {
                     // Songs of yours again only when the list is really ending: a preview shows only what is new.
                 ).ifEmpty { if (nearEnd) QueueContinuation.again(list, lib, taste, seed) else emptyList() }
             }
+            if (shuffleJob?.isActive == true) {
+                // A shuffled order is being made for this queue: songs landing now would make it be
+                // thrown away (the playing song might not go first). It asks again once the order is set.
+                if (nearEnd) extendedAtCount = -1 else previewTriedAtCount = -1
+                return@launch
+            }
             if (player.mediaItemCount != count) {
                 // The queue changed meanwhile: decide again for the queue as it is now.
                 if (nearEnd) extendedAtCount = -1 else previewTriedAtCount = -1
@@ -739,7 +747,8 @@ class PlaybackService : MediaLibraryService() {
             }
             extendRetries = 0
             insert(more, next = false, keepPlaying = true, suggested = true)
-            if (!smart) {
+            // A preview doesn't make the queue a smart one: "autoplay" turned off still ends it.
+            if (nearEnd && !smart) {
                 smart = true
                 publishExtras()
             }
@@ -871,6 +880,22 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** Takes the app's suggestions out of what comes next (the song playing stays, whatever it is). */
+    private fun dropSuggestions() {
+        val current = player.currentMediaItemIndex
+        if (current == C.INDEX_UNSET) return
+        val order = playOrder()
+        val at = order.playIndexOf(current)
+        // Only what comes next: the ones already heard stay behind (the "previous" button still finds them).
+        val doomed = (at + 1 until order.size).map(order::timelineIndexOf)
+            .filter { it in 0 until player.mediaItemCount && MediaItems.isSuggested(player.getMediaItemAt(it)) }
+            .sorted()
+        if (doomed.isEmpty()) return
+        extendJob?.cancel()
+        doomed.asReversed().forEach { player.removeMediaItem(it) }
+        scheduleSave()
+    }
+
     /** Nothing to add yet (offline, say): tries again in a while, a few times, while the queue stays the same. */
     private fun retryExtend(count: Int) {
         if (extendRetries >= QueueContinuation.RETRIES) return
@@ -906,7 +931,8 @@ class PlaybackService : MediaLibraryService() {
         // Passed over because it failed to play: says nothing of the mood.
         if (player.playerError != null || listen.listenedMs >= SKIP_SIGNAL_MS) return
         val to = playOrder().playIndexOf(player.currentMediaItemIndex)
-        if (from < 0 || to <= from) return
+        // Only "next": a song picked further down the queue says nothing against the one left.
+        if (from < 0 || to != from + 1) return
         val track = MediaItems.trackId(item)?.let(tracksById::get) ?: MediaItems.onlineTrack(item) ?: return
         if (!MoodQueue.isPick(track, MediaItems.isSuggested(item), source, mood)) return
         val now = System.currentTimeMillis()
@@ -1150,7 +1176,8 @@ class PlaybackService : MediaLibraryService() {
     private fun toggleLike() {
         val track = currentTrack() ?: return
         val liked = !track.liked
-        graph.scope.launch { runCatching { library.setLiked(track.id, liked) } }
+        // The same heart as the app's (its "Curtir já baixa" rule; unliked while playing, it plays on).
+        graph.likeTrack(track.id, liked)
     }
 
     private fun startPositionSaver() {

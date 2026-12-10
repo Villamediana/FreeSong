@@ -99,4 +99,25 @@ class SoftEqTest {
         assertTrue(SoftEqDsp.soft(1.5) > SoftEqDsp.soft(1.0))
         assertEquals(-SoftEqDsp.soft(1.2), SoftEqDsp.soft(-1.2), 1e-12)
     }
+
+    @Test fun theCurveHeardIsTheCurveOnTheScreen() {
+        // Neighbouring bands add up: uncorrected, BASS's +9 dB was heard as +13 dB at 63 Hz.
+        for (sampleRate in listOf(44_100, 48_000)) {
+            for (preset in EqPreset.entries) {
+                val target = EqCurves.presetLevels(preset, SoftEq.CENTERS_HZ, SoftEq.MIN_MB, SoftEq.MAX_MB).map { it / 100.0 }.toDoubleArray()
+                val (filters, _) = SoftEqDsp.design(target, sampleRate)
+                SoftEq.CENTERS_HZ.forEachIndexed { i, hz ->
+                    val heard = filters.sumOf { it.responseDb(hz.toDouble(), sampleRate) }
+                    assertEquals("$preset at $hz Hz ($sampleRate Hz)", target[i], heard, 0.5)
+                }
+            }
+        }
+    }
+
+    @Test fun aBassBoostDoesntMakeTheRestMuchQuieter() {
+        val bass = EqCurves.presetLevels(EqPreset.BASS, SoftEq.CENTERS_HZ, SoftEq.MIN_MB, SoftEq.MAX_MB).map { it / 100.0 }.toDoubleArray()
+        // The mids come down only by the headroom of the curve's real top (+9 dB), not of an overshoot.
+        val mids = SoftEqDsp.responseDb(bass, 1_000.0, rate)
+        assertTrue("mids at $mids dB", mids > -6.0)
+    }
 }
