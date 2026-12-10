@@ -118,7 +118,7 @@ img { display: block; }
 .top-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .shared-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 5px 10px; border-radius: 99px; background: var(--s1); }
 .main { flex: 1; overflow-y: auto; min-height: 0; padding: 64px 0 40px; scroll-padding-top: 70px; }
-.page { padding: 8px 24px 24px; max-width: 1480px; animation: page-in .32s var(--ease) both; }
+.page { padding: 8px 24px 24px; max-width: 1480px; animation: page-in .32s var(--ease) backwards; }
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 
 .search-box { position: relative; flex: 1; max-width: 460px; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 8px 0 16px; border-radius: 99px; background: var(--s1); border: 1px solid transparent; color: var(--muted); transition: border-color .15s, background .15s; }
@@ -218,6 +218,18 @@ img { display: block; }
 /* ------------------------------------------------------------ Início */
 .hello { padding-top: 4px; }
 .hello h1 { font-size: 32px; letter-spacing: -.02em; margin: 4px 0 18px; }
+/* "Suas músicas": o nome e o play ao lado (um toque toca a sua música), como no app. */
+.hero-mine { width: 100%; max-width: 560px; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 22px; border-radius: 20px; text-align: left; color: var(--text); background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 26%, var(--s1)), var(--s1)); transition: transform .2s var(--ease), filter .2s; margin-bottom: 8px; }
+.hero-mine:hover { filter: brightness(1.06); }
+.hero-mine:active { transform: scale(.985); }
+.hero-mine-title { flex: 1; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.hero-mine-play { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); transition: transform .15s var(--ease); }
+.hero-mine:hover .hero-mine-play { transform: scale(1.05); }
+.home-genres { display: flex; justify-content: center; padding: 22px 0 8px; }
+.home-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 18px; min-height: 60vh; color: var(--accent); }
+.home-empty h1 { color: var(--text); font-size: 30px; margin: 0; }
+.dialog-sub { margin: 0 0 14px; color: var(--muted); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; margin-bottom: 12px; }
 .tile:hover .cover img.in { transform: scale(1.04); }
 .tile .cover img { transition: opacity .35s ease, transform .3s var(--ease); }
@@ -300,7 +312,7 @@ a.row-title:hover { text-decoration: underline; }
 .lib-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* ------------------------------------------------------------ painel "Tocando agora" */
-.np { display: flex; flex-direction: column; animation: np-in .34s var(--ease) both; }
+.np { display: flex; flex-direction: column; animation: np-in .34s var(--ease) backwards; }
 @keyframes np-in { from { opacity: 0; transform: translateX(14px); } }
 .np-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 6px 16px; font-weight: 700; }
 .np-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

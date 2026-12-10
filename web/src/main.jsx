@@ -306,7 +306,10 @@ async function linked({ store, shared, t, lang }) {
     mixTitle: (m) => (m.kind === 'because' ? t('becauseYouLike', m.artist)
       : m.kind === 'discover' ? t('discoverForYou')
         : m.kind === 'genre' ? t('genreMix', m.genre.label[lang] ?? m.genre.label.pt)
-          : m.kind === 'top' ? t('yourTopSongs') : t('mix')),
+          : m.kind === 'top' ? t('yourTopSongs')
+            : m.kind === 'moment' ? t(`moment_${m.part ?? 'morning'}`)
+              : m.kind === 'foryou' ? (m.genre ? t('genreMix', m.genre) : t('yourMix')) : t('mix')),
+    pickGenres: (ids) => sync.change((v) => edit.genres(v, ids, Date.now())),
     copy: async (text) => {
       try {
         await navigator.clipboard.writeText(text);

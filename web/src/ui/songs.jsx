@@ -75,7 +75,7 @@ export function SongList({ songs, source, numbered = false, showAlbum = true, sh
 }
 
 /** Um cartão: capa (redonda pra artista), título, embaixo o que ele é; o play aparece por cima. */
-export function Card({ item, onPlay }) {
+export function Card({ item, onPlay, onOpen }) {
   const app = useApp();
   const href = item.kind === 'artist' ? `#/artist/${item.id}`
     : item.kind === 'album' ? `#/album/${item.id}`
@@ -89,7 +89,8 @@ export function Card({ item, onPlay }) {
       : item.kind === 'playlist' ? item.author ?? app.t('playlist')
         : item.subtitle ?? item.artist ?? '';
   const open = () => {
-    if (href) location.hash = href.slice(1);
+    if (onOpen) onOpen();
+    else if (href) location.hash = href.slice(1);
     else if (item.videoId) app.playRadio(item);
   };
   return (
