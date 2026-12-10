@@ -26,7 +26,8 @@ internal object QueueShuffler {
             // The same song can be queued twice: hand its indexes out in turn.
             val slots = HashMap<Long, ArrayDeque<Int>>()
             known.forEach { i -> slots.getOrPut(items[i]!!.id) { ArrayDeque() }.addLast(i) }
-            val shuffled = SmartQueue.smartShuffle(known.map { items[it]!! }, taste, seed)
+            // After the song kept first: the next ones go well with it.
+            val shuffled = SmartQueue.smartShuffle(known.map { items[it]!! }, taste, seed, after = pinned?.let { items[it] })
             shuffled.map { slots.getValue(it.id).removeFirst() } + unknown.shuffled(Random(seed))
         } else {
             others.shuffled(Random(seed))

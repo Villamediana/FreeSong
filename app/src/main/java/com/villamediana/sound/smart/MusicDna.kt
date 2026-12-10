@@ -298,6 +298,9 @@ class MusicDna private constructor(
      * sound): its own when it was measured, else what [artistKey] usually sounds like. Between
      * [SOUND_MIN] and [SOUND_MAX].
      */
+    /** Where a song's sound sits for this listener: its own when measured, else its artist's usual one. */
+    fun spotOf(videoId: String?, artistKey: String): Spot? = videoId?.let(songSpots::get) ?: artistSpots[artistKey]
+
     fun soundLift(videoId: String?, artistKey: String, m: DnaMoment): Double {
         val spot = videoId?.let(songSpots::get) ?: artistSpots[artistKey] ?: return 1.0
         return soundLift(spot, m)

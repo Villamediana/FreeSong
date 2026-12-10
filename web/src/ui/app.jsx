@@ -186,6 +186,7 @@ export function App() {
   const [dialog, setDialog] = useState(null);
   const main = useRef(null);
   const slot = useRef(null);
+  const barSlot = useRef(null);
   const togglePanel = (on) => {
     setPanel(on);
     app.setPrefs({ ...app.prefs(), panel: on }, { quiet: true });
@@ -228,8 +229,8 @@ export function App() {
         </main>
       </div>
       {panel ? <NowPlaying slot={slot} tab={tab} setTab={setTab} onClose={() => togglePanel(false)} /> : null}
-      <PlayerBar panel={panel} togglePanel={togglePanel} tab={tab} setTab={setTab} />
-      <VideoDock slot={slot} host={app.dockRef} open={panel} />
+      <PlayerBar panel={panel} togglePanel={togglePanel} tab={tab} setTab={setTab} barSlot={barSlot} />
+      <VideoDock slot={slot} barSlot={barSlot} host={app.dockRef} open={panel} />
       {menu ? <Menu key={menu.key} at={menu.at} items={menu.items} onClose={() => setMenu(null)} /> : null}
       {dialog}
       <Toasts list={toasts} />

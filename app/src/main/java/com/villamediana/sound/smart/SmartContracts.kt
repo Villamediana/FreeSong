@@ -41,4 +41,6 @@ data class Taste(
      * DNA: 1 = as always (the absent ones); above, it is this moment's; below, it isn't.
      */
     val fit: Map<Long, Double> = emptyMap(),
+    /** What each track is like (genre, sound), for songs that go well one after the other; absent = unknown. */
+    val vibes: Map<Long, Vibe> = emptyMap(),
 )

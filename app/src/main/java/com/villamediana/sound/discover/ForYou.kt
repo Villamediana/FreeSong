@@ -15,6 +15,9 @@ import com.villamediana.sound.smart.Listen
 import com.villamediana.sound.smart.Recommend
 import com.villamediana.sound.smart.SmartMixes
 import com.villamediana.sound.smart.TasteProfile
+import com.villamediana.sound.smart.Genres
+import com.villamediana.sound.smart.Vibe
+import com.villamediana.sound.smart.Vibes
 import com.villamediana.sound.smart.artistKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,25 +103,66 @@ class ForYou(
         val dna = dna()
         if (dna.isEmpty) return null
         val m = moment()
-        val fits = dna.songsFor(m, MOMENT_POOL)
+        val tracks = library.allTracks()
+        val byVideo = tracks.filter { it.videoId != null }.associateBy { it.videoId!! }
+        val genres = artistGenres.known()
+        fun vibeOf(videoId: String?, artist: String, tag: String?): Vibe {
+            val a = artistKey(artist)
+            return Vibe(Genres.key(tag?.takeIf { it.isNotBlank() } ?: genres[a]), dna.spotOf(videoId, a))
+        }
+        // One mood: a moment can hold reggaeton and calm piano (heard on different mornings), but
+        // not one after the other: the songs far from the moment's centre are left for another time.
+        val fits = Vibes.focus(dna.songsFor(m, MOMENT_POOL), { vibeOf(it.videoId, it.artist, byVideo[it.videoId]?.genre) }, MOMENT_MIN)
         if (fits.size < MOMENT_MIN) return null
         val day = SmartMixes.dayNumber(clock())
         // The same draw all day for this moment (the mix doesn't change when the app is opened again).
         val rnd = Random(day * 1_000_003L + m.key.hashCode())
         val before = runCatching { discover.shown(today = false) }.getOrDefault(emptyMap())
-        val songs = Picks.draw(fits, MOMENT_OWN, rnd, { it.videoId }) { before[it.videoId] }
-        val tracks = library.allTracks()
-        val byVideo = tracks.filter { it.videoId != null }.associateBy { it.videoId!! }
+        val drawn = Picks.draw(fits, MOMENT_OWN, rnd, { it.videoId }) { before[it.videoId] }
+        // Each next song close to the one before (from the best of the draw).
+        val songs = Vibes.path(drawn) { vibeOf(it.videoId, it.artist, byVideo[it.videoId]?.genre) }
         val own = songs.map { s -> byVideo[s.videoId] ?: SongRef(s.videoId, s.title, s.artist).toRemote().asTransientTrack() }
         val inLibrary = tracks.mapNotNullTo(HashSet()) { it.videoId }
-        val seeds = songs.take(MOMENT_SEEDS).map { it.videoId }
+        val seeds = drawn.take(MOMENT_SEEDS).map { it.videoId }
+        val moodGenres = songs.mapNotNullTo(HashSet()) { vibeOf(it.videoId, it.artist, byVideo[it.videoId]?.genre).genre.ifEmpty { null } }
         val fresh = runCatching {
-            discover.daily("moment-v2:" + m.key, day) {
+            discover.daily("moment-v3:" + m.key, day) {
                 Recommend.fromRadios(radios(seeds), p.inMoment(dna, m), inLibrary + fits.map { it.videoId }, MOMENT_NEW, seen = discover.shown(), rnd = rnd)
             }
-        }.getOrDefault(emptyList()).filter { it.videoId !in inLibrary && !p.avoids(it.videoId, it.artist) }
+        }.getOrDefault(emptyList()).filter {
+            it.videoId !in inLibrary && !p.avoids(it.videoId, it.artist) && inMood(Genres.key(genres[artistKey(it.artist)]), moodGenres)
+        }
         runCatching { discover.markShown(songs.map { it.videoId }) }
         return MomentPlan(m, own, fresh, names(dna.known(m.people)))
+    }
+
+    /**
+     * A new song of genre [genre] goes with a mix of [moodGenres]: unknown on either side, or the
+     * same or a related genre (a radio sometimes wanders off to a genre the mix has nothing of).
+     */
+    private fun inMood(genre: String, moodGenres: Set<String>): Boolean {
+        if (genre.isEmpty() || moodGenres.isEmpty()) return true
+        val family = Genres.familyOfKey(genre) ?: return genre in moodGenres || moodGenres.none { Genres.familyOfKey(it) != null }
+        return moodGenres.any { Genres.relationOfKeys(genre, family, it, Genres.familyOfKey(it)) > 0.0 }
+    }
+
+    /**
+     * What each song of the library is like (track id → genre and sound, only the ones something
+     * is known about): for a shuffle where the songs next to each other go well together.
+     */
+    suspend fun vibes(): Map<Long, Vibe> {
+        val dna = dna()
+        val genres = artistGenres.known()
+        val tracks = library.allTracks()
+        return withContext(Dispatchers.Default) {
+            val out = HashMap<Long, Vibe>()
+            for (t in tracks) {
+                val a = artistKey(t.artist)
+                val v = Vibe(Genres.key(t.genre?.takeIf { it.isNotBlank() } ?: genres[a]), dna.spotOf(t.videoId, a))
+                if (v.known) out[t.id] = v
+            }
+            out
+        }
     }
 
     /**
