@@ -8,15 +8,24 @@ function Bars({ paused }) {
   return <span className={`bars${paused ? ' paused' : ''}`} aria-hidden="true"><i /><i /><i /></span>;
 }
 
-function Artists({ song }) {
+/** O nome de um artista que leva à página dele (com o id na hora; sem, procurando pelo nome). */
+export function ArtistLink({ name, id }) {
   const app = useApp();
-  const list = song.artists?.length ? song.artists : [{ id: null, name: song.artist }];
   return (
-    <span className="artists">
+    <a href={id ? `#/artist/${id}` : '#'} onClick={(e) => { e.stopPropagation(); if (!id) { e.preventDefault(); app.openArtist(name); } }} onDoubleClick={(e) => e.stopPropagation()}>{name}</a>
+  );
+}
+
+/** Os artistas de uma música, cada um levando à página dele ("A, B" do cofre vira dois). */
+export function Artists({ song, className = 'artists' }) {
+  const app = useApp();
+  const list = song.artists?.length ? song.artists : String(song.artist ?? '').split(/\s*,\s*/).filter(Boolean).map((name) => ({ id: null, name }));
+  return (
+    <span className={className}>
       {list.map((a, i) => (
         <span key={i}>
           {i ? ', ' : ''}
-          {a.id ? <a href={`#/artist/${a.id}`} onClick={(e) => e.stopPropagation()}>{a.name}</a> : <span>{a.name}</span>}
+          <ArtistLink name={a.name} id={a.id} />
         </span>
       ))}
       {song.video ? <span className="tag">{app.t('video')}</span> : null}
@@ -47,7 +56,8 @@ export function SongRow({ song, index, list, source, numbered = false, showAlbum
       </div>
       {showCover ? <Cover src={sized(song.cover, 120)} size={40} /> : null}
       <div className="row-main">
-        <span className="row-title" title={song.title}>{song.title}</span>
+        {/* O nome toca a música (como o play do lado). */}
+        <span className="row-title click" title={song.title} onClick={current ? undefined : play}>{song.title}</span>
         <Artists song={song} />
       </div>
       {showAlbum ? (

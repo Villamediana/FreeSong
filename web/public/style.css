@@ -269,6 +269,9 @@ img { display: block; }
 .row-main { display: flex; flex-direction: column; min-width: 0; flex: 4 1 0; }
 .row-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 a.row-title:hover { text-decoration: underline; }
+.row-title.click, .row-title.link { cursor: pointer; }
+.row-title.click:hover, .row-title.link:hover { text-decoration: underline; }
+button.row-title.link { display: block; max-width: 100%; padding: 0; text-align: left; color: inherit; font: inherit; font-weight: 500; }
 .artists { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .artists a:hover { color: var(--text); }
 .row-album { flex: 3 1 0; min-width: 0; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -3,6 +3,7 @@
 // que nunca sai do lugar no DOM (mover um iframe recarrega ele): só muda de posição e tamanho.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Cover, Icon, IconBtn, Loading, sized, time, useApp, useWatch } from './kit.jsx';
+import { Artists } from './songs.jsx';
 import { recent } from '../core/taste.js';
 import { fromV } from '../core/vault.js';
 
@@ -147,8 +148,8 @@ function QueueRow({ song, current = false, onPlay, onRemove }) {
         {!current ? <span className="qrow-play"><Icon name="play" fill size={14} /></span> : null}
       </button>
       <div className="row-main">
-        <span className="row-title">{song.title}</span>
-        <span className="artists">{song.artist}</span>
+        <span className="row-title click" onClick={current ? undefined : onPlay}>{song.title}</span>
+        <Artists song={song} />
       </div>
       {onRemove ? <IconBtn icon="close" label={app.t('removeFromQueue')} size={16} kind="row-more" onClick={onRemove} /> : null}
     </div>
@@ -214,7 +215,7 @@ export function NowPlaying({ slot, tab, setTab, onClose }) {
           <div className="np-info">
             <div className="row-main">
               <span className="np-title">{s.title}</span>
-              <span className="artists">{s.artists?.find((a) => a.id) ? <a href={`#/artist/${s.artists.find((a) => a.id).id}`}>{s.artist}</a> : s.artist}</span>
+              <Artists song={s} />
             </div>
             <IconBtn icon="heart" fill={app.isLiked(s.videoId)} kind={`like${app.isLiked(s.videoId) ? ' liked' : ''}`} label={app.t('like')} onClick={() => app.toggleLike(s)} />
           </div>
@@ -264,7 +265,6 @@ export function PlayerBar({ panel, togglePanel, tab, setTab, barSlot }) {
   useWatch(app.sync);
   const s = p.current;
   const liked = s ? app.isLiked(s.videoId) : false;
-  const firstArtist = s?.artists?.find((a) => a.id);
   return (
     <footer className={`bar${s ? '' : ' idle'}`}>
       <div className="bar-now">
@@ -274,8 +274,9 @@ export function PlayerBar({ panel, togglePanel, tab, setTab, barSlot }) {
               <Cover src={sized(s.cover, 120)} size={56} />
             </button>
             <div className="row-main">
-              <a className="row-title" href={s.albumId ? `#/album/${s.albumId}` : undefined}>{s.title}</a>
-              <span className="artists">{firstArtist ? <a href={`#/artist/${firstArtist.id}`}>{s.artist}</a> : s.artist}</span>
+              {/* O nome abre o "Tocando agora"; o artista, a página dele. */}
+              <button type="button" className="row-title link" onClick={() => togglePanel(true)}>{s.title}</button>
+              <Artists song={s} />
             </div>
             <IconBtn icon="heart" fill={liked} kind={`like${liked ? ' liked' : ''}`} label={liked ? app.t('unlike') : app.t('like')} size={19} onClick={() => app.toggleLike(s)} />
           </>

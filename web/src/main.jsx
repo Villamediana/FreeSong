@@ -187,6 +187,7 @@ async function linked({ store, shared, t, lang }) {
   const api = new Api({ token, proof, lang, onUnlinked: () => unlink(false) });
   const sync = new VaultSync({ api, key, store });
   await sync.load();
+  const artistIds = new Map(); // nome do artista → id (pra abrir a página dele de uma música do cofre)
   const mixes = new Mixes({ api, sync });
 
   // As escolhas deste computador (tema, cor, idioma, o painel, volume): só neste navegador.
@@ -282,6 +283,23 @@ async function linked({ store, shared, t, lang }) {
       } else player.playList(list, index, source);
     },
     playRadio: (song, source) => player.playRadio(song, source),
+    // A página do artista pelo nome (as músicas do cofre não guardam o id dele): procura o artista e
+    // abre; sem resposta, a busca pelo nome.
+    openArtist: async (name, id) => {
+      if (id) { location.hash = `/artist/${id}`; return; }
+      const key = String(name ?? '').trim();
+      if (!key) return;
+      let found = artistIds.get(key.toLowerCase());
+      if (!found) {
+        try {
+          const r = await api.search(key, 'artists');
+          const items = (r.items ?? []).filter((x) => x.kind === 'artist' && x.id);
+          found = (items.find((x) => String(x.name).toLowerCase() === key.toLowerCase()) ?? items[0])?.id;
+          if (found) artistIds.set(key.toLowerCase(), found);
+        } catch { /* sem a ponte: vai pra busca */ }
+      }
+      location.hash = found ? `/artist/${found}` : `/search?q=${encodeURIComponent(key)}`;
+    },
     playArtist: async (id) => {
       try {
         const a = await api.artist(id);
