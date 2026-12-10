@@ -100,18 +100,24 @@ export function Cover({ src, size, round = false, icon = 'album', className = ''
   const style = size ? { width: size, height: size } : undefined;
   return (
     <span className={`cover${round ? ' round' : ''} ${className}`} style={style}>
-      {src && !broken ? <img src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBroken(true)} draggable={false} /> : <Icon name={icon} size={22} />}
+      {src && !broken ? <img key={src} ref={shown} src={src} alt={alt} loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={appear} onError={() => setBroken(true)} draggable={false} /> : <Icon name={icon} size={22} />}
     </span>
   );
 }
 
+/** Uma capa entra devagar quando chega (a que já estava guardada pelo navegador aparece na hora). */
+const appear = (e) => e.currentTarget.classList.add('in');
+const shown = (el) => { if (el?.complete && el.naturalWidth) el.classList.add('in'); };
+
 /** Quatro capas num quadrado (as playlists e os mixes). */
 export function Collage({ covers = [], size }) {
-  const four = covers.filter(Boolean).slice(0, 4);
+  // Uma capa que não carrega sai do mosaico (sem o ícone de imagem quebrada no meio dele).
+  const [broken, setBroken] = useState(() => new Set());
+  const four = covers.filter((c) => c && !broken.has(c)).slice(0, 4);
   if (four.length < 4) return <Cover src={four[0]} size={size} icon="queue" />;
   return (
     <span className="cover collage" style={size ? { width: size, height: size } : undefined}>
-      {four.map((c, i) => <img key={i} src={c} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false} />)}
+      {four.map((c) => <img key={c} src={c} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" draggable={false} ref={shown} onLoad={appear} onError={() => setBroken((b) => new Set(b).add(c))} />)}
     </span>
   );
 }

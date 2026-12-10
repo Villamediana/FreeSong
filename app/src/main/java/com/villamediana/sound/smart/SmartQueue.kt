@@ -14,11 +14,61 @@ object SmartQueue {
      * finished) a bit earlier, often-skipped and just-played ones later, no same artist back to back
      * when avoidable and songs of one album spread apart.
      */
-    fun smartShuffle(tracks: List<Track>, taste: Taste, seed: Long): List<Track> {
+    fun smartShuffle(tracks: List<Track>, taste: Taste, seed: Long, after: Track? = null): List<Track> {
         if (tracks.size <= 1) return tracks
         val rnd = Random(seed)
-        return spread(weightedOrder(tracks.feats(), taste, rnd)).map { it.track }
+        val base = weightedOrder(tracks.feats(), taste, rnd)
+        val previous = after?.let(::Feat)
+        return spread(flow(base, taste, rnd, previous), previous).map { it.track }
     }
+
+    /**
+     * [ranked] (the taste's draw) in an order that flows: each next song is chosen among the next
+     * few of the draw, the one that goes best after the song before (same genre or a related one,
+     * a close sound, the same circle of artists): calm songs together, the dance ones together,
+     * moving from one to the other little by little. Still every song once and still about the
+     * draw's order (the window keeps it), with a little chance. As it was when nothing is known
+     * about how the songs sound or what genre they are.
+     */
+    private fun flow(ranked: List<Feat>, taste: Taste, rnd: Random, previous: Feat?): List<Feat> {
+        if (ranked.size <= 2) return ranked
+        fun vibe(f: Feat): Vibe? = taste.vibes[f.id] ?: f.genre.takeIf { it.isNotEmpty() }?.let { Vibe(it, null) }
+        if (ranked.count { vibe(it) != null } < 2) return ranked
+        val left = ranked.toMutableList()
+        val out = ArrayList<Feat>(ranked.size)
+        var prev = previous
+        while (left.isNotEmpty()) {
+            val p = prev
+            val window = minOf(FLOW_WINDOW, left.size)
+            var best = 0
+            if (p != null) {
+                var bestScore = Double.NEGATIVE_INFINITY
+                for (i in 0 until window) {
+                    val c = left[i]
+                    val close = when {
+                        c.artist.isNotEmpty() && c.artist == p.artist -> Vibes.UNKNOWN // spread keeps them apart anyway
+                        affinity(p, c) >= 1.0 && c.genre.isEmpty() -> maxOf(FLOW_CIRCLE, Vibes.closeness(vibe(p), vibe(c)))
+                        else -> Vibes.closeness(vibe(p), vibe(c))
+                    }
+                    val score = close * (1.0 - FLOW_RANK * i / window) * (1.0 - FLOW_CHANCE + FLOW_CHANCE * rnd.nextDouble())
+                    if (score > bestScore) { bestScore = score; best = i }
+                }
+            }
+            val f = left.removeAt(best)
+            out += f
+            prev = f
+        }
+        return out
+    }
+
+    /** How many of the draw's next songs the flow chooses among. */
+    private const val FLOW_WINDOW = 8
+    /** The last of the window counts this much less than the first (the draw's order still matters). */
+    private const val FLOW_RANK = 0.35
+    /** How much chance there is in each choice. */
+    private const val FLOW_CHANCE = 0.3
+    /** Closeness of two songs of the same circle of artists (album artist, a feat). */
+    private const val FLOW_CIRCLE = 0.7
 
     /**
      * Radio from a seed track: the seed first (once), then what sounds alike in the library — same

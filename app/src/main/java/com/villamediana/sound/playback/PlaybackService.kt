@@ -448,7 +448,9 @@ class PlaybackService : MediaLibraryService() {
         tasteCache?.takeIf { now - tasteAt < TASTE_TTL_MS }?.let { return it }
         // What fits this moment (the hour, the day, the place, who is along) plays first.
         val fit = runCatching { graph.forYou.libraryFit() }.getOrDefault(emptyMap())
-        return withContext(Dispatchers.IO) { library.loadTaste(now, fit) }.also {
+        // What each song is like: the shuffle puts the ones that go together side by side.
+        val vibes = runCatching { graph.forYou.vibes() }.getOrDefault(emptyMap())
+        return withContext(Dispatchers.IO) { library.loadTaste(now, fit, vibes) }.also {
             tasteCache = it
             tasteAt = now
         }

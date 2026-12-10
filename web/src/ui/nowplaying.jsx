@@ -7,7 +7,7 @@ import { recent } from '../core/taste.js';
 import { fromV } from '../core/vault.js';
 
 /** O lugar do vídeo: segue o "buraco" do painel quando ele está aberto; senão, fica pequeno no canto. */
-export function VideoDock({ slot, host, open }) {
+export function VideoDock({ slot, barSlot, host, open }) {
   const app = useApp();
   const player = useWatch(app.player);
   const has = !!player.current;
@@ -18,10 +18,16 @@ export function VideoDock({ slot, host, open }) {
     const place = () => {
       const s = slot.current;
       const r = s?.getBoundingClientRect();
-      if (s && r && r.width > 40 && s.offsetParent !== null) {
-        Object.assign(el.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+      // Com o painel fechado, o vídeo fica no lugar da capa na barra: pequeno, quadrado, sem controles.
+      const b = barSlot?.current;
+      const rb = b?.getBoundingClientRect();
+      const at = s && r && r.width > 40 && s.offsetParent !== null ? r : b && rb && rb.width > 20 && b.offsetParent !== null ? rb : null;
+      if (at) {
+        Object.assign(el.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px` });
         el.classList.remove('mini');
+        el.classList.toggle('in-bar', at === rb);
       } else {
+        el.classList.remove('in-bar');
         el.style.removeProperty('left');
         el.style.removeProperty('top');
         el.style.removeProperty('width');
@@ -36,6 +42,7 @@ export function VideoDock({ slot, host, open }) {
     loop(30);
     const ro = new ResizeObserver(() => loop(4));
     if (slot.current) ro.observe(slot.current);
+    if (barSlot?.current) ro.observe(barSlot.current);
     ro.observe(document.body);
     window.addEventListener('resize', place);
     const scroller = slot.current?.closest('.np-scroll');
@@ -50,6 +57,16 @@ export function VideoDock({ slot, host, open }) {
   useEffect(() => {
     host.current?.classList.toggle('empty', !has);
   }, [has]);
+  // Parada, a caixinha do vídeo (fora do painel) sai de cena: some depois de um instante (uma pausa
+  // curta não pisca) e volta assim que toca. Só a opacidade: o player do YouTube continua lá.
+  const playing = !!player.playing;
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return undefined;
+    if (playing) { el.classList.remove('resting'); return undefined; }
+    const t = setTimeout(() => el.classList.add('resting'), 1200);
+    return () => clearTimeout(t);
+  }, [playing]);
   return null;
 }
 
@@ -226,7 +243,7 @@ function Slider({ value, max, onChange, onCommit, label, className = '' }) {
   );
 }
 
-export function PlayerBar({ panel, togglePanel, tab, setTab }) {
+export function PlayerBar({ panel, togglePanel, tab, setTab, barSlot }) {
   const app = useApp();
   const p = useWatch(app.player);
   useWatch(app.sync);
@@ -238,7 +255,7 @@ export function PlayerBar({ panel, togglePanel, tab, setTab }) {
       <div className="bar-now">
         {s ? (
           <>
-            <button type="button" className="bar-art" onClick={() => togglePanel(true)} aria-label={app.t('nowPlaying')}>
+            <button type="button" className="bar-art" ref={barSlot} onClick={() => togglePanel(true)} aria-label={app.t('nowPlaying')}>
               <Cover src={sized(s.cover, 120)} size={56} />
             </button>
             <div className="row-main">

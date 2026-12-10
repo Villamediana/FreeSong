@@ -15,12 +15,16 @@ export class Mixes {
     const v = this.sync.data;
     const now = this.clock();
     const out = [];
+    const tops = topSongs(v, now, 30);
+    const art = coversOf(v);
+    // As capas que já se sabem (das músicas do cofre): o cartão nasce com elas, antes da ponte responder.
+    const pics = (songs) => collage(songs.map((s) => ({ ...s, cover: art.get(s.videoId) ?? s.cover })));
     for (const a of topArtists(v, now, 4)) {
-      if (a.best) out.push({ id: `because:${a.best.videoId}:${a.name}`, kind: 'because', artist: a.name });
+      if (a.best) out.push({ id: `because:${a.best.videoId}:${a.name}`, kind: 'because', artist: a.name, covers: pics([a.best, ...tops.filter((s) => artistKey(s.artist) !== artistKey(a.name))]) });
     }
-    if (v.likes.length + v.plays.length >= 5) out.splice(1, 0, { id: 'discover', kind: 'discover' });
-    for (const g of chosenGenres(v).slice(0, 6)) out.push({ id: `genre:${g.id}`, kind: 'genre', genre: g });
-    if (topSongs(v, now, 30).length >= 8) out.push({ id: 'top', kind: 'top' });
+    if (v.likes.length + v.plays.length >= 5) out.splice(1, 0, { id: 'discover', kind: 'discover', covers: pics(daily(tops.slice(0, 20), now, 3, 7)) });
+    for (const g of chosenGenres(v).slice(0, 6)) out.push({ id: `genre:${g.id}`, kind: 'genre', genre: g, covers: [] });
+    if (tops.length >= 8) out.push({ id: 'top', kind: 'top', covers: pics(tops) });
     return out;
   }
 
@@ -42,9 +46,11 @@ export class Mixes {
     if (id.startsWith('because:')) {
       const [, videoId, ...name] = id.split(':');
       const artist = name.join(':');
-      const r = await this.api.radio(videoId);
+      // Sem a ponte (o YouTube recusando o servidor), o mix sai das músicas da própria pessoa.
+      const r = await this.api.radio(videoId).catch(() => ({ tracks: [] }));
+      const radio = clean(r.tracks);
+      const tracks = radio.length ? radio : clean(withCovers(v, topSongs(v, now, 60)));
       // O artista do mix na frente, os parecidos depois, alternando (não vira uma lista de um só).
-      const tracks = clean(r.tracks);
       const his = tracks.filter((s) => artistKey(s.artist) === artistKey(artist));
       const others = tracks.filter((s) => artistKey(s.artist) !== artistKey(artist));
       return finish({ id, kind: 'because', artist, tracks: interleave(his, others) });
@@ -54,6 +60,8 @@ export class Mixes {
       const radios = await Promise.all(seeds.map((s) => this.api.radio(s.videoId).catch(() => ({ tracks: [] }))));
       const mine = known(v);
       const fresh = clean(radios.flatMap((r) => r.tracks)).filter((s) => !mine.has(s.videoId) && !s.video);
+      // Nenhum rádio respondeu: sem descobertas agora (o cartão some; a página oferece tentar de novo).
+      if (!fresh.length) throw new Error('descobertas');
       return finish({ id, kind: 'discover', tracks: daily(fresh, now, 40, 3) });
     }
     if (id.startsWith('genre:')) {
@@ -65,7 +73,7 @@ export class Mixes {
       const r = await this.api.search(q, 'songs');
       return finish({ id, kind: 'genre', genre: g, tracks: clean(r.items ?? []) });
     }
-    if (id === 'top') return finish({ id, kind: 'top', tracks: topSongs(v, now, 50) });
+    if (id === 'top') return finish({ id, kind: 'top', tracks: withCovers(v, topSongs(v, now, 50)) });
     throw new Error('mix');
   }
 }
@@ -90,23 +98,45 @@ function interleave(a, b) {
   return dedupe(out);
 }
 
+/** As capas que o cofre guarda (das curtidas e das playlists), por música. */
+function coversOf(v) {
+  const out = new Map();
+  for (const l of v.likes) if (l.s.c) out.set(l.s.i, l.s.c);
+  for (const l of v.lists) for (const s of l.s) if (s.c && !out.has(s.i)) out.set(s.i, s.c);
+  return out;
+}
+
+/** [songs] com a capa de verdade quando o cofre a tem (a das escutas é a miniatura do vídeo). */
+function withCovers(v, songs) {
+  const art = coversOf(v);
+  return songs.map((s) => (art.get(s.videoId) ? { ...s, cover: art.get(s.videoId) } : s));
+}
+
 /** As capas do cartão: quatro artistas diferentes. */
 function finish(mix) {
+  return { ...mix, covers: collage(mix.tracks), artists: artistsOf(mix) };
+}
+
+function collage(tracks) {
   const covers = [];
   const seen = new Set();
-  for (const s of mix.tracks) {
+  for (const s of tracks) {
     const k = artistKey(s.artist);
     if (!s.cover || seen.has(k)) continue;
     seen.add(k);
     covers.push(s.cover);
     if (covers.length === 4) break;
   }
-  if (covers.length < 4) for (const s of mix.tracks) if (s.cover && !covers.includes(s.cover) && covers.length < 4) covers.push(s.cover);
+  if (covers.length < 4) for (const s of tracks) if (s.cover && !covers.includes(s.cover) && covers.length < 4) covers.push(s.cover);
+  return covers;
+}
+
+function artistsOf(mix) {
   const artists = [];
   for (const s of mix.tracks) {
     const name = s.artist.split(',')[0].trim();
     if (name && !artists.some((x) => artistKey(x) === artistKey(name)) && artistKey(name) !== artistKey(mix.artist ?? '')) artists.push(name);
     if (artists.length === 3) break;
   }
-  return { ...mix, covers, artists };
+  return artists;
 }

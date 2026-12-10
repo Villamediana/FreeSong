@@ -64,6 +64,7 @@ class MediaPlayerConnection(
     scope: CoroutineScope,
     /** How well each song of the library fits right now (track id → factor), from the DNA. */
     private val momentFit: suspend () -> Map<Long, Double> = { emptyMap() },
+    private val momentVibes: suspend () -> Map<Long, com.villamediana.sound.smart.Vibe> = { emptyMap() },
 ) : PlayerConnection, ResumablePlayer, FollowingPlayer {
     private val app: Context = context.applicationContext
     private val main = CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate)
@@ -377,7 +378,8 @@ class MediaPlayerConnection(
         main.launch {
             val all = known.values.toList().ifEmpty { withContext(Dispatchers.IO) { library.allTracks() } }
             val fit = runCatching { momentFit() }.getOrDefault(emptyMap())
-            val taste = withContext(Dispatchers.IO) { library.loadTaste(fit = fit) }
+            val vibes = runCatching { momentVibes() }.getOrDefault(emptyMap())
+            val taste = withContext(Dispatchers.IO) { library.loadTaste(fit = fit, vibes = vibes) }
             val plan = withContext(Dispatchers.Default) {
                 SmartPlans.plan(seed, all, taste, strings, System.currentTimeMillis())
             } ?: return@launch

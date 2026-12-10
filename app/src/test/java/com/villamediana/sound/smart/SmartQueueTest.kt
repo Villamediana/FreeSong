@@ -255,4 +255,37 @@ class SmartQueueTest {
         assertTrue(close.isNotEmpty() && close.size < filled.size)
         assertTrue(close.all { Genres.family(it.genre) == GenreFamily.ROCK })
     }
+
+    @Test fun smartShuffleKeepsCalmSongsAndDanceSongsTogether() {
+        val lib = TestLibrary()
+        // No genre tag (songs from YouTube): what they are like comes from the artist's genre and the sound.
+        val calm = (1..6).map { lib.add("Calm $it") }
+        val dance = (1..6).map { lib.add("Dance $it") }
+        val vibes = calm.associate { it.id to Vibe("trilha sonora", Spot(0.1f, 0.1f)) } +
+            dance.associate { it.id to Vibe("reggaeton", Spot(0.9f, 0.9f)) }
+        val taste = Taste(now = BASE_TIME, vibes = vibes)
+        val calmIds = calm.mapTo(HashSet()) { it.id }
+        var jumps = 0
+        var plainJumps = 0
+        for (seed in 1L..20L) {
+            val order = SmartQueue.smartShuffle(lib.tracks, taste, seed)
+            assertEquals(lib.tracks.size, order.distinctBy { it.id }.size)
+            jumps += order.zipWithNext().count { (a, b) -> (a.id in calmIds) != (b.id in calmIds) }
+            val plain = SmartQueue.smartShuffle(lib.tracks, Taste(now = BASE_TIME), seed)
+            plainJumps += plain.zipWithNext().count { (a, b) -> (a.id in calmIds) != (b.id in calmIds) }
+        }
+        // Plain shuffle jumps about half the time; the flow goes from one mood to the other a few times.
+        assertTrue("jumps $jumps vs $plainJumps", jumps * 2 < plainJumps)
+    }
+
+    @Test fun smartShuffleAfterASongStartsWithWhatGoesWithIt() {
+        val lib = TestLibrary()
+        val calm = (1..5).map { lib.add("Calm $it", genre = "Trilha Sonora") }
+        val dance = (1..5).map { lib.add("Dance $it", genre = "Reggaeton") }
+        val playing = lib.add("Calm 0", genre = "Trilha Sonora")
+        val taste = Taste(now = BASE_TIME)
+        val calmIds = calm.mapTo(HashSet()) { it.id }
+        val firstCalm = (1L..20L).count { seed -> SmartQueue.smartShuffle(calm + dance, taste, seed, after = playing).first().id in calmIds }
+        assertTrue("first calm $firstCalm/20", firstCalm >= 15)
+    }
 }

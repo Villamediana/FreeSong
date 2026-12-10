@@ -15,16 +15,21 @@ function greeting(t) {
 function MixCard({ plan }) {
   const app = useApp();
   const [mix, setMix] = useState(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    app.mixes.get(plan.id).then((m) => { if (live) setMix(m); }, () => {});
+    setFailed(false);
+    app.mixes.get(plan.id).then((m) => { if (live) setMix(m); }, () => { if (live) setFailed(true); });
     return () => { live = false; };
   }, [plan.id]);
+  // Um mix que não deu pra fazer agora (o YouTube não respondeu) não fica na Início como um cartão vazio.
+  if (failed || (mix && !mix.tracks?.length)) return null;
   const title = app.mixTitle(plan);
   const sub = mix?.artists?.length ? app.t('mixWith', mix.artists.join(', ')) : '';
+  const covers = mix?.covers?.length ? mix.covers : plan.covers ?? [];
   return (
     <Card
-      item={{ kind: 'mix', id: plan.id, title, subtitle: sub || '…', covers: mix?.covers?.length >= 4 ? mix.covers : null, cover: mix?.covers?.[0] }}
+      item={{ kind: 'mix', id: plan.id, title, subtitle: sub || '\u00a0', covers: covers.length >= 4 ? covers : null, cover: covers[0] }}
       onPlay={mix?.tracks?.length ? () => app.playFrom(mix.tracks, 0, { kind: 'mix', id: plan.id, title }) : undefined}
     />
   );
@@ -54,7 +59,7 @@ export function Home() {
   const tiles = [
     liked.length ? { key: 'liked', title: app.t('likedSongs'), icon: 'heart', href: '#/liked', play: () => app.playFrom(liked, 0, { kind: 'liked', title: app.t('likedSongs') }) } : null,
     ...lists.slice(0, 5).map((p) => ({ key: p.k, title: p.n, covers: p.s.length >= 4 ? p.s.map((s) => s.c) : null, cover: p.s[0]?.c, icon: 'queue', href: `#/list/${p.k}`, play: p.s.length ? () => app.playFrom(p.s.map(fromV), 0, { kind: 'list', id: p.k, title: p.n }) : null })),
-    ...plans.slice(0, 2).map((m) => ({ key: m.id, title: app.mixTitle(m), icon: 'spark', href: `#/mix/${encodeURIComponent(m.id)}` })),
+    ...plans.slice(0, 2).map((m) => ({ key: m.id, title: app.mixTitle(m), icon: 'spark', covers: m.covers?.length >= 4 ? m.covers : null, cover: m.covers?.[0], href: `#/mix/${encodeURIComponent(m.id)}` })),
   ].filter(Boolean).slice(0, 6);
 
   return (
