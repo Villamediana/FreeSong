@@ -52,11 +52,15 @@ internal interface EffectFactory {
  * android.media.audiofx implementation. Every call is guarded: some phones lack an effect, some
  * throw when another app (a system "sound enhancer") holds control, some fail natively.
  */
-internal class AudioFxFactory(private val context: Context) : EffectFactory {
+internal class AudioFxFactory(
+    private val context: Context,
+    /** False: the curve is Sound's own ([SoftEq]); the phone's equalizer is never opened, only its bass boost and virtualizer. */
+    private val withEqualizer: Boolean = true,
+) : EffectFactory {
 
     override fun open(sessionId: Int, onControlRegained: () -> Unit): EffectChain? {
         if (sessionId <= 0) return null
-        val eq = guard { Equalizer(PRIORITY, sessionId) }
+        val eq = if (withEqualizer) guard { Equalizer(PRIORITY, sessionId) } else null
         val bands = eq?.let { readBands(it) }
         val equalizer = if (bands != null) eq else {
             eq?.let { guard { it.release() } }

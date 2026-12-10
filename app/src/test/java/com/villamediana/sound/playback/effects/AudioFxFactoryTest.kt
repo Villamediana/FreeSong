@@ -42,13 +42,16 @@ class AudioFxFactoryTest {
     fun theRealControllerBootsOnARealContext() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         try {
-            val fx = DeviceAudioEffects(context, scope)
+            val soft = SoftEq()
+            val fx = DeviceAudioEffects(context, scope, soft)
             fx.attach(4243)
             fx.setEnabled(true)
             fx.setBassBoost(300)
             fx.attach(0)
             fx.release()
             assertTrue(fx.state.value.bassBoost == 300)
+            // Sound's own ten bands, whatever the phone has.
+            assertTrue(fx.state.value.available && fx.state.value.bands.size == 10)
         } finally {
             scope.cancel()
         }

@@ -125,4 +125,35 @@ class QueueMoodTest {
         // Without a mood it is the radio it always was.
         assertEquals(radio.songs(listOf("now"), emptySet(), 12, Random(3)), radio.inMood(listOf("now"), QueueMood(), emptySet(), 12, Random(3)).songs)
     }
+
+    @Test fun aPickSkippedAsItStartedIsASofterNotNow() {
+        val skipped = QueueMood().skipped(track("s1", "Loud Band", "Rock"), now)
+        val removed = QueueMood().removed(track("s1", "Loud Band", "Rock"), pick = true, now = now)
+        assertTrue(skipped.artist("Loud Band") < 0)
+        assertTrue("softer than taking it out", skipped.artist("Loud Band") > removed.artist("Loud Band"))
+        assertTrue(skipped.genre("Rock") < 0)
+        // What sounds like it is pushed away like what was taken out (its radio is asked), and nothing is owed for it.
+        assertEquals(listOf("s1"), skipped.unwanted)
+        assertEquals(0, skipped.picksRemovedSince(0))
+        assertTrue(skipped.rev > 0)
+        // Skipped twice, or skipped and taken out: none of the artist for now.
+        assertTrue(skipped.skipped(track("s2", "Loud Band"), now).out("Loud Band"))
+        // A song pulled up by hand and then skipped says nothing against it.
+        val up = QueueMood().raised(track("u", "Quiet"), now)
+        assertEquals(up, up.skipped(track("u", "Quiet"), now))
+    }
+
+    @Test fun songsPulledUpArePinsAndTakingOneOutUnpinsIt() {
+        val a = track("a", "A")
+        val b = track("b", "B")
+        var mood = QueueMood().raised(a, now).raised(b, now)
+        assertEquals(setOf("a", "b"), mood.pins)
+        // Put in the queue by hand: the listener's, but not a pin (the radio around it still adapts).
+        assertEquals(setOf("a", "b"), mood.placed(track("c", "C")).pins)
+        // Pushed down: stays where it was put, holds nothing before it.
+        assertEquals(setOf("a"), mood.lowered(b).pins)
+        assertTrue(QueueMood.keyOf(b) in mood.lowered(b).placed)
+        mood = mood.removed(a, pick = false, now = now)
+        assertEquals(setOf("b"), mood.pins)
+    }
 }

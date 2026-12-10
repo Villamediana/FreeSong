@@ -47,13 +47,13 @@ data class Settings(
     val playerVideo: Boolean = true,
     /** Crossfade between songs, in seconds (0 = off). Set in the equalizer. */
     val crossfadeSeconds: Int = 5,
-    /** Lyrics in another language show their translation under each line. */
-    val translateLyrics: Boolean = true,
+    /** Lyrics in another language show their translation under each line. Off by default; turned on, it goes back off a day later ([DayToggle]). */
+    val translateLyrics: Boolean = false,
     /** "Downloads inteligentes": the songs heard most online download by themselves on Wi-Fi. */
     val smartDownloads: Boolean = false,
     /** DNA musical: learn the places music is heard at (coarse location; off until turned on). */
     val learnPlaces: Boolean = false,
-    /** Chords over the lyrics (heard from the song on the phone). */
+    /** Chords over the lyrics (heard from the song on the phone). Turned on, it goes back off a day later ([DayToggle]). */
     val chords: Boolean = false,
     /** The instrument chord shapes are drawn for ([com.villamediana.sound.chords.Instrument] name). */
     val chordInstrument: String = "VIOLAO",
@@ -71,7 +71,7 @@ data class Settings(
     val lastQueueJson: String? = null,
 )
 
-class SettingsStore(private val context: Context) {
+class SettingsStore(private val context: Context, private val clock: () -> Long = System::currentTimeMillis) {
     private object K {
         val quality = stringPreferencesKey("audio_quality")
         val wifiOnly = booleanPreferencesKey("wifi_only")
@@ -87,6 +87,8 @@ class SettingsStore(private val context: Context) {
         val crossfade = intPreferencesKey("crossfade_seconds")
         val playerVideo = booleanPreferencesKey("player_video")
         val translateLyrics = booleanPreferencesKey("translate_lyrics")
+        val translateLyricsOnAt = androidx.datastore.preferences.core.longPreferencesKey("translate_lyrics_on_at")
+        val chordsOnAt = androidx.datastore.preferences.core.longPreferencesKey("chords_on_at")
         val smartDownloads = booleanPreferencesKey("smart_downloads")
         val learnPlaces = booleanPreferencesKey("learn_places")
         val chords = booleanPreferencesKey("chords")
@@ -113,10 +115,10 @@ class SettingsStore(private val context: Context) {
             showHome = p[K.showHome] ?: true,
             crossfadeSeconds = (p[K.crossfade] ?: 5).coerceIn(0, MAX_CROSSFADE_SECONDS),
             playerVideo = p[K.playerVideo] ?: true,
-            translateLyrics = p[K.translateLyrics] ?: true,
+            translateLyrics = DayToggle.on(p[K.translateLyrics], p[K.translateLyricsOnAt], clock()),
             smartDownloads = p[K.smartDownloads] ?: false,
             learnPlaces = p[K.learnPlaces] ?: false,
-            chords = p[K.chords] ?: false,
+            chords = DayToggle.on(p[K.chords], p[K.chordsOnAt], clock()),
             chordInstrument = p[K.chordInstrument] ?: "VIOLAO",
             chordsPlayAlong = p[K.chordsPlayAlong] ?: false,
             theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
@@ -149,13 +151,52 @@ class SettingsStore(private val context: Context) {
     suspend fun setShowHome(v: Boolean) = context.dataStore.edit { it[K.showHome] = v }
     suspend fun setPlayerVideo(v: Boolean) = context.dataStore.edit { it[K.playerVideo] = v }
     suspend fun setCrossfadeSeconds(v: Int) = context.dataStore.edit { it[K.crossfade] = v.coerceIn(0, MAX_CROSSFADE_SECONDS) }
-    suspend fun setTranslateLyrics(v: Boolean) = context.dataStore.edit { it[K.translateLyrics] = v }
+    suspend fun setTranslateLyrics(v: Boolean) = context.dataStore.edit { DayToggle.set(it, K.translateLyrics, K.translateLyricsOnAt, v, clock()) }
     suspend fun setSmartDownloads(v: Boolean) = context.dataStore.edit { it[K.smartDownloads] = v }
     suspend fun setLearnPlaces(v: Boolean) = context.dataStore.edit { it[K.learnPlaces] = v }
-    suspend fun setChords(v: Boolean) = context.dataStore.edit { it[K.chords] = v }
+    suspend fun setChords(v: Boolean) = context.dataStore.edit { DayToggle.set(it, K.chords, K.chordsOnAt, v, clock()) }
+
+    /**
+     * Chords and translation turned on a day ago (or more) go back off: nobody has to remember to
+     * turn them off. One turned on before this rule (no time kept) counts from now. Called as the
+     * app comes to the front.
+     */
+    suspend fun expireDayToggles() {
+        val now = clock()
+        context.dataStore.edit { p ->
+            DayToggle.expire(p, K.translateLyrics, K.translateLyricsOnAt, now)
+            DayToggle.expire(p, K.chords, K.chordsOnAt, now)
+        }
+    }
     suspend fun setChordInstrument(id: String) = context.dataStore.edit { it[K.chordInstrument] = id }
     suspend fun setChordsPlayAlong(v: Boolean) = context.dataStore.edit { it[K.chordsPlayAlong] = v }
     suspend fun setLastQueueJson(v: String?) = context.dataStore.edit { if (v == null) it.remove(K.lastQueue) else it[K.lastQueue] = v }
 }
 
 const val MAX_CROSSFADE_SECONDS = 12
+
+/**
+ * A switch that stays on for a day: turned on, it keeps the time; a day later it reads (and is
+ * written back) as off — the default. Pure apart from the preferences it is given.
+ */
+internal object DayToggle {
+    const val LASTS_MS = 24L * 60 * 60 * 1000
+
+    /** On when stored on and turned on less than a day ago (or with no time kept yet: counted from the next check). */
+    fun on(stored: Boolean?, onAt: Long?, now: Long): Boolean =
+        stored == true && (onAt == null || now - onAt < LASTS_MS)
+
+    fun set(p: androidx.datastore.preferences.core.MutablePreferences, key: Preferences.Key<Boolean>, at: Preferences.Key<Long>, v: Boolean, now: Long) {
+        p[key] = v
+        if (v) p[at] = now else p.remove(at)
+    }
+
+    fun expire(p: androidx.datastore.preferences.core.MutablePreferences, key: Preferences.Key<Boolean>, at: Preferences.Key<Long>, now: Long) {
+        if (p[key] != true) return
+        val since = p[at]
+        when {
+            since == null || since > now -> p[at] = now
+            now - since >= LASTS_MS -> set(p, key, at, false, now)
+        }
+    }
+}

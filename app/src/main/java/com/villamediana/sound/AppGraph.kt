@@ -253,7 +253,9 @@ class AppGraph(context: Context) {
         com.villamediana.sound.smart.MadeForYouStore(
             library = library,
             discover = discover,
-            profile = { forYou.profile() },
+            // The taste of this moment (part of the day, weekday, place): the mixes follow it.
+            profile = { forYou.profileNow() },
+            fit = { forYou.libraryFit() },
             moment = {
                 forYou.momentPlan { ids ->
                     val friends = social.friends.value.friends.associateBy { it.id }
@@ -317,7 +319,7 @@ class AppGraph(context: Context) {
             val auto = settings.current().likeDownloads
             // Liked on a full phone: it stays in Curtidas, streamed — not downloaded, and no need to say so.
             if (auto && liked) runCatching { if (downloads.hasRoom(remote)) downloads.download(listOf(remote)) }
-            if (auto && !liked) runCatching { removeFromPhone(remote.videoId) }
+            if (auto && !liked) runCatching { removeFromPhone(remote.videoId, spareWhilePlaying = true) }
         }
     }
 
@@ -328,7 +330,7 @@ class AppGraph(context: Context) {
                 val track = library.getTrack(trackId) ?: return@launch
                 library.setLiked(trackId, liked)
                 val videoId = track.videoId
-                if (!liked && videoId != null && settings.current().likeDownloads) removeFromPhone(videoId)
+                if (!liked && videoId != null && settings.current().likeDownloads) removeFromPhone(videoId, spareWhilePlaying = true)
             }.onFailure { android.util.Log.w("SoundLikes", "like not saved: $it") }
         }
     }
@@ -338,8 +340,30 @@ class AppGraph(context: Context) {
         scope.launch { removeFromPhone(videoId) }
     }
 
-    /** Stops its download if one is going and deletes the song; a liked one stays in Curtidas, streamed. */
-    private suspend fun removeFromPhone(videoId: String) {
+    /** Songs unliked while playing, waiting for the player to move on before they leave the phone. */
+    private val sparedWhilePlaying = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Stops its download if one is going and deletes the song; a liked one stays in Curtidas, streamed.
+     * [spareWhilePlaying] (an unlike): the song the player is on keeps playing — deleting it now would
+     * take it out of the queue and skip to the next — and leaves the phone once the player moves on,
+     * unless it was liked again meanwhile.
+     */
+    private suspend fun removeFromPhone(videoId: String, spareWhilePlaying: Boolean = false) {
+        if (spareWhilePlaying && com.villamediana.sound.playback.PlaybackPulse.current.value == videoId) {
+            if (!sparedWhilePlaying.add(videoId)) return
+            scope.launch {
+                try {
+                    com.villamediana.sound.playback.PlaybackPulse.current.first { it != videoId }
+                    val track = library.trackByVideoId(videoId)
+                    val likedAgain = track?.liked == true || runCatching { videoId in library.likedVideoIds.first() }.getOrDefault(false)
+                    if (!likedAgain) removeFromPhone(videoId)
+                } finally {
+                    sparedWhilePlaying.remove(videoId)
+                }
+            }
+            return
+        }
         runCatching {
             downloads.tasks.first()
                 .filter { it.videoId == videoId && (it.state == DownloadState.QUEUED || it.state == DownloadState.RUNNING) }
@@ -348,7 +372,9 @@ class AppGraph(context: Context) {
         library.trackByVideoId(videoId)?.let { library.deleteTracks(listOf(it.id)) }
     }
 
-    val effects: AudioEffectsController by lazy { DeviceAudioEffects(appContext, scope) }
+    /** Sound's own ten-band equalizer, run inside every player's audio ([com.villamediana.sound.playback.effects.SoftEqProcessor]). */
+    val softEq = com.villamediana.sound.playback.effects.SoftEq()
+    val effects: AudioEffectsController by lazy { DeviceAudioEffects(appContext, scope, softEq) }
     /** The output the listener picked in the player (the phone's speaker with earphones on…), for this run. */
     val outputChoice = com.villamediana.sound.playback.OutputChoice()
     val video: VideoPlayback by lazy { YouTubeVideoPlayback(appContext, scope) }

@@ -670,6 +670,102 @@ class PlaybackServiceTest {
         assertTrue(loud[2] in playOrderIds())
     }
 
+    private fun playAs(ids: List<Long>, source: PlaySource) = send(
+        SessionProtocol.PLAY,
+        Bundle().apply {
+            putLongArray(SessionProtocol.ARG_IDS, ids.toLongArray())
+            putInt(SessionProtocol.ARG_START, 0)
+            SessionProtocol.putSource(this, source)
+        },
+    )
+
+    @Test fun whatFollowsTheListShowsAsSoonAsItStarts() {
+        start()
+        val list = tracks.take(4).map { it.id }
+        play(list, 0)
+        player.pause()
+        // Three songs still to go: the suggestions after the list are already there to see and edit.
+        idleUntil { suggestedIds().isNotEmpty() }
+        assertEquals(list, playOrderIds().take(4))
+        assertEquals(playOrderIds().drop(4), suggestedIds())
+        assertEquals(tracks.drop(4).map { it.id }.toSet(), suggestedIds().toSet())
+        // Settled with them showing: nothing more comes until few songs are left.
+        val count = player.mediaItemCount
+        idle(300)
+        assertEquals(count, player.mediaItemCount)
+    }
+
+    @Test fun aHomeListPlayedAsARadioKeepsItsSongsWhereTheyAre() {
+        val loud = insertSongs("Loud", "Rock", 3).map { it.id }
+        start()
+        val list = tracks.take(3).map { it.id } + loud
+        playAs(list, PlaySource(PlaySource.Type.RADIO, "Feitos pra você", "discover:foryou"))
+        player.pause()
+        idleUntil { suggestedIds().isNotEmpty() }
+        remove(loud[0])
+        remove(loud[1])
+        move(tracks[2].id, 1)
+        val mine = listOf(tracks[0].id, tracks[2].id, tracks[1].id, loud[2])
+        assertEquals(mine, playOrderIds().take(4))
+        send(SessionProtocol.QUEUE_SETTLED)
+        idle(500)
+        // Nothing came into the middle of the list, nothing of it left: only what follows it may change.
+        assertEquals(mine, playOrderIds().take(4))
+        assertTrue(playOrderIds().drop(4).all { it in suggestedIds() })
+    }
+
+    @Test fun aRadioAdaptsOnlyAfterTheSongTheListenerMovedUp() {
+        val loud = insertSongs("Loud", "Rock", 3).map { it.id }
+        val quiet = insertSongs("Quiet", "MPB", 2).map { it.id }
+        start()
+        val t = tracks.map { it.id }
+        val list = listOf(t[0], loud[0], t[1], loud[1], t[2], quiet[0], loud[2], quiet[1])
+        playAs(list, PlaySource(PlaySource.Type.RADIO, "Rádio", "1234"))
+        player.pause()
+        idleUntil { suggestedIds().isNotEmpty() }
+        // One loud song taken out, a quiet one pulled up to the fourth place.
+        remove(loud[1])
+        move(quiet[1], 3)
+        val head = listOf(t[0], loud[0], t[1], quiet[1])
+        assertEquals(head, playOrderIds().take(4))
+        send(SessionProtocol.QUEUE_SETTLED)
+        idleUntil { playOrderIds().last() == loud[2] }
+        // Up to the song moved by hand nothing changed — not even the loud song before it.
+        assertEquals(head, playOrderIds().take(4))
+        // After it the radio follows the mood: the quiet song first, the loud one last.
+        assertEquals(quiet[0], playOrderIds()[4])
+    }
+
+    @Test fun aSongUnlikedWhilePlayingKeepsPlayingAndLeavesThePhoneAfter() {
+        runBlocking { graph.settings.setLikeDownloads(true) }
+        try {
+            val f = File(tmp.root, "liked.wav").apply { writeBytes(wav(20)) }
+            val liked = runBlocking {
+                val t = Track(title = "Liked", artist = "Artist", filePath = f.absolutePath, durationMs = 20_000, videoId = "likedVid01", liked = true)
+                t.copy(id = graph.db.tracks().insert(t))
+            }
+            autoplay(false)
+            start()
+            play(listOf(liked.id, tracks[0].id), 0)
+            player.pause()
+            idleUntil { PlaybackPulse.current.value == "likedVid01" }
+            graph.likeTrack(liked.id, false)
+            idleUntil { runBlocking { graph.db.tracks().getMany(listOf(liked.id)) }.singleOrNull()?.liked == false }
+            idle(500)
+            // Still playing, still in the queue, still on the phone.
+            assertEquals(liked.id, currentId())
+            assertEquals(listOf(liked.id, tracks[0].id), playOrderIds())
+            assertTrue(runBlocking { graph.db.tracks().getMany(listOf(liked.id)) }.isNotEmpty())
+            // The player moves on: now it leaves the phone (and the queue).
+            player.seekToNextMediaItem()
+            idleUntil { runBlocking { graph.db.tracks().getMany(listOf(liked.id)) }.isEmpty() }
+            idleUntil { liked.id !in playOrderIds() }
+            assertEquals(tracks[0].id, currentId())
+        } finally {
+            runBlocking { graph.settings.setLikeDownloads(false) }
+        }
+    }
+
     // ------------------------------------------------------------------ the song playing stays put
 
     /** "Tocar a seguir" / "Adicionar à fila" never move the song playing (no seek, no other song). */

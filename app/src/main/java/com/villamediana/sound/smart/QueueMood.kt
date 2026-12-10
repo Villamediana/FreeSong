@@ -15,8 +15,15 @@ data class QueueMood(
     val placed: Set<String> = emptySet(),
     /** Grows with every edit: what was already answered is told from what is new. */
     val rev: Int = 0,
+    /**
+     * Songs the listener pulled up by hand: up to the furthest of them nothing changes when the
+     * queue follows the mood — only what comes after it adapts. (A song pushed down stays where it
+     * was put, but doesn't hold the songs before it.)
+     */
+    val pins: Set<String> = emptySet(),
 ) {
-    enum class Kind { REMOVED, RAISED }
+    /** REMOVED: taken out of what comes next. RAISED: pulled up. SKIPPED: an app's pick skipped as soon as it started (a weaker "not now"). */
+    enum class Kind { REMOVED, RAISED, SKIPPED }
 
     data class Edit(
         val kind: Kind,
@@ -34,16 +41,26 @@ data class QueueMood(
 
     /** [track] was taken out of what comes next. */
     fun removed(track: Track, pick: Boolean, now: Long): QueueMood =
-        with(Kind.REMOVED, track, now, pick).copy(placed = placed - keyOf(track))
+        with(Kind.REMOVED, track, now, pick).copy(placed = placed - keyOf(track), pins = pins - keyOf(track))
 
     /** [track] was pulled up to play sooner, or put in the queue by hand. */
     fun raised(track: Track, now: Long): QueueMood =
-        with(Kind.RAISED, track, now, pick = false).copy(placed = placed + keyOf(track))
+        with(Kind.RAISED, track, now, pick = false).copy(placed = placed + keyOf(track), pins = pins + keyOf(track))
 
     /** [track] was pushed further down: no longer "more of this", and still where the listener put it. */
     fun lowered(track: Track): QueueMood {
         val key = keyOf(track)
-        return copy(edits = edits.filterNot { it.key == key && it.kind == Kind.RAISED }, placed = placed + key, rev = rev + 1)
+        return copy(edits = edits.filterNot { it.key == key && it.kind == Kind.RAISED }, placed = placed + key, pins = pins - key, rev = rev + 1)
+    }
+
+    /**
+     * [track], one of the app's picks, was skipped right as it started: "not this now", softer
+     * than taking it out by hand — the songs like it ahead move down, nothing is owed for it.
+     */
+    fun skipped(track: Track, now: Long): QueueMood {
+        val key = keyOf(track)
+        if (edits.any { it.key == key && it.kind == Kind.RAISED }) return this
+        return with(Kind.SKIPPED, track, now, pick = false)
     }
 
     /** [track] was put in the queue by hand: the listener's, the app leaves it where it is (and if it had been taken out, that is forgotten). */
@@ -67,8 +84,8 @@ data class QueueMood(
     /** YouTube ids of the songs pulled up, the latest first. */
     val wanted: List<String> get() = edits.asReversed().filter { it.kind == Kind.RAISED }.mapNotNull { it.videoId }
 
-    /** YouTube ids of the songs taken out, the latest first. */
-    val unwanted: List<String> get() = edits.asReversed().filter { it.kind == Kind.REMOVED }.mapNotNull { it.videoId }
+    /** YouTube ids of the songs taken out (or skipped as they started), the latest first. */
+    val unwanted: List<String> get() = edits.asReversed().filter { it.kind != Kind.RAISED }.mapNotNull { it.videoId }
 
     /** App picks taken out since [since]: how many the queue is owed. */
     fun picksRemovedSince(since: Int): Int = edits.count { it.kind == Kind.REMOVED && it.pick && it.rev > since }
@@ -85,11 +102,11 @@ data class QueueMood(
     fun genre(name: String?): Double {
         val g = Genres.key(name).takeIf(String::isNotEmpty) ?: return 0.0
         val kinds = edits.filter { Genres.key(it.genre) == g }.mapTo(HashSet()) { it.kind }
-        if (kinds.size != 1) return 0.0
+        if (kinds.size != 1 && kinds != setOf(Kind.REMOVED, Kind.SKIPPED)) return 0.0
         return lean(g, GENRE_UP, GENRE_DOWN) { Genres.key(it.genre) }
     }
 
-    /** An artist taken out twice and never pulled up: none of them for now. */
+    /** An artist taken out (or skipped as they started) twice and never pulled up: none of them for now. */
     fun out(artistName: String): Boolean {
         val a = artistKey(artistName)
         if (a.isEmpty()) return false
@@ -108,7 +125,11 @@ data class QueueMood(
     private inline fun lean(key: String, up: Double, down: Double, of: (Edit) -> String?): Double {
         if (key.isEmpty()) return 0.0
         var sum = 0.0
-        for (e in edits) if (of(e) == key) sum += if (e.kind == Kind.RAISED) up else -down
+        for (e in edits) if (of(e) == key) sum += when (e.kind) {
+            Kind.RAISED -> up
+            Kind.REMOVED -> -down
+            Kind.SKIPPED -> -down * SKIP_SHARE
+        }
         return sum.coerceIn(-1.0, 1.0)
     }
 
@@ -118,9 +139,12 @@ data class QueueMood(
         private const val KEPT = 60
         private const val OUT_AFTER = 2
         private const val ARTIST_UP = 0.6
-        private const val ARTIST_DOWN = 0.5
+        /** Taking a song out is a clear "not now": its artist goes well down at once. */
+        private const val ARTIST_DOWN = 0.6
         private const val GENRE_UP = 0.3
-        private const val GENRE_DOWN = 0.25
+        private const val GENRE_DOWN = 0.3
+        /** A skip says this share of what taking the song out says. */
+        private const val SKIP_SHARE = 0.5
 
         /** What tells one song from another across the library and YouTube. */
         fun keyOf(track: Track): String = track.videoId?.takeIf(String::isNotBlank) ?: "id:${track.id}"
@@ -195,8 +219,8 @@ class MoodLean(
     companion object {
         /** How much being at the top of the radio of a song pulled up counts. */
         private const val NEAR = 0.8
-        /** The same for the radio of a song taken out. */
-        private const val FAR = 0.6
+        /** The same for the radio of a song taken out: what sounds like it goes down clearly. */
+        private const val FAR = 0.75
         /** An artist that comes with the songs pulled up (or taken out), whatever the song. */
         private const val SAME_CROWD = 0.25
         private const val CROWD = 12

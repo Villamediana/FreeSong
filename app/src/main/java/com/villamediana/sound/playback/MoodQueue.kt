@@ -21,9 +21,25 @@ internal object MoodQueue {
     /** One song of what comes next. [pick] = the app chose it and the listener didn't touch it. */
     class Entry<T>(val value: T, val track: Track, val pick: Boolean)
 
-    /** True for a song the app may move: its own pick (every song of a radio is one), not placed by hand. */
+    /**
+     * True for a song the app may move: its own pick (every song of a live radio is one), not
+     * placed by hand. A list the listener sees as a list — a playlist, an album, a Home mix, a
+     * friend's top songs — never moves: only the suggestions after its end do.
+     */
     fun isPick(track: Track, suggested: Boolean, source: PlaySource?, mood: QueueMood): Boolean =
-        (suggested || source?.type == PlaySource.Type.RADIO) && QueueMood.keyOf(track) !in mood.placed
+        (suggested || isLiveRadio(source)) && QueueMood.keyOf(track) !in mood.placed
+
+    /**
+     * A radio started from a song (its id is the song's): it follows what is heard and edited. The
+     * Home's lists, a genre's recommendations or a friend's top songs play as radios too, but
+     * they were shown as lists ("discover:…", "genre-recs:…", "top:…"): those stay as they are.
+     */
+    fun isLiveRadio(source: PlaySource?): Boolean =
+        source?.type == PlaySource.Type.RADIO && source.id?.contains(':') != true
+
+    /** Where the listener's own moves end in [upcoming]: nothing up to there is re-made ([remake]'s keep). */
+    fun <T> pinned(upcoming: List<Entry<T>>, mood: QueueMood): Int =
+        upcoming.indexOfLast { QueueMood.keyOf(it.track) in mood.pins } + 1
 
     /** How many new songs to ask for: one for each pick taken out or ruled out, a few for a song pulled up. */
     fun wanted(mood: QueueMood, answered: Int, ruledOut: Int): Int {
@@ -34,11 +50,15 @@ internal object MoodQueue {
     /**
      * What comes next, re-made: the listener's songs exactly where they are, the picks ([upcoming]'s
      * and the [fresh] ones) in the mood's order in the places the picks had, the rest at the end.
+     * The first [keep] songs (up to the furthest one the listener moved by hand) stay as they are.
      */
-    fun <T> remake(upcoming: List<Entry<T>>, fresh: List<Entry<T>>, lean: MoodLean): List<Entry<T>> {
-        val picks = lean.arrange(upcoming.filter { it.pick } + fresh) { it.track }.iterator()
+    fun <T> remake(upcoming: List<Entry<T>>, fresh: List<Entry<T>>, lean: MoodLean, keep: Int = 0): List<Entry<T>> {
+        val head = upcoming.take(keep.coerceIn(0, upcoming.size))
+        val rest = upcoming.drop(head.size)
+        val picks = lean.arrange(rest.filter { it.pick } + fresh) { it.track }.iterator()
         val out = ArrayList<Entry<T>>(upcoming.size + fresh.size)
-        for (e in upcoming) {
+        out += head
+        for (e in rest) {
             if (!e.pick) out += e else if (picks.hasNext()) out += picks.next()
         }
         picks.forEachRemaining { out += it }
