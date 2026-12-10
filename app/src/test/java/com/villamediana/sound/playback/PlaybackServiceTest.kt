@@ -736,6 +736,38 @@ class PlaybackServiceTest {
         assertEquals(quiet[0], playOrderIds()[4])
     }
 
+    @Test fun turningAutoplayOffTakesTheSuggestionsShowingAway() {
+        start()
+        // Long enough not to be ending (a list ending becomes a smart queue, which goes on regardless).
+        val list = tracks.take(5).map { it.id }
+        play(list, 0)
+        player.pause()
+        idleUntil { suggestedIds().isNotEmpty() }
+        autoplay(false)
+        idleUntil { suggestedIds().isEmpty() }
+        assertEquals(list, playOrderIds())
+    }
+
+    private fun moodEdits(): List<com.villamediana.sound.smart.QueueMood.Edit> =
+        (PlaybackService::class.java.getDeclaredField("mood").apply { isAccessible = true }.get(service.get()) as com.villamediana.sound.smart.QueueMood).edits
+
+    @Test fun aRadioSongSkippedRightAwayTellsTheQueueNotNow() {
+        autoplay(false)
+        start()
+        val list = tracks.map { it.id }
+        playAs(list, PlaySource(PlaySource.Type.RADIO, "Rádio", "1234"))
+        idleUntil { player.playbackState == Player.STATE_READY }
+        // Paused: the test's clock runs fast and the song must not end by itself first.
+        player.pause()
+        player.seekToNextMediaItem()
+        idleUntil { currentId() == list[1] }
+        assertEquals(listOf("id:${list[0]}"), moodEdits().filter { it.kind == com.villamediana.sound.smart.QueueMood.Kind.SKIPPED }.map { it.key })
+        // A song picked further down says nothing against the one left.
+        player.seekTo(4, 0)
+        idleUntil { currentId() == list[4] }
+        assertEquals(1, moodEdits().count { it.kind == com.villamediana.sound.smart.QueueMood.Kind.SKIPPED })
+    }
+
     @Test fun aSongUnlikedWhilePlayingKeepsPlayingAndLeavesThePhoneAfter() {
         runBlocking { graph.settings.setLikeDownloads(true) }
         try {

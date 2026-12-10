@@ -140,11 +140,38 @@ internal class SoftEqDsp(val sampleRate: Int, val channels: Int) {
         /** From here up a sample is rounded off instead of growing (−1 dBFS). */
         private const val KNEE = 0.891
 
+        /** Rounds of [bandGains]' correction (it settles in well under ten). */
+        private const val SOLVE_ROUNDS = 12
+        private const val SOLVE_STEP = 0.8
+        private const val MAX_BAND_DB = 18.0
+
+        /**
+         * The gain to give each band's filter so the curve heard is the curve asked: neighbouring
+         * bands overlap and add up (a +9 dB at 31 and 63 Hz alone gave +13 dB), so each band is
+         * corrected until the response at every centre is its target. Bands [sampleRate] can't
+         * carry stay at 0.
+         */
+        fun bandGains(targetDb: DoubleArray, sampleRate: Int): DoubleArray {
+            val centers = SoftEq.CENTERS_HZ
+            val usable = BooleanArray(centers.size) { centers[it] < sampleRate * 0.45 }
+            val gains = DoubleArray(centers.size) { if (usable[it]) targetDb[it] else 0.0 }
+            if (gains.all { abs(it) < SoftEq.MIN_DB }) return DoubleArray(centers.size)
+            repeat(SOLVE_ROUNDS) {
+                val filters = centers.indices.map { if (usable[it]) Biquad.peaking(centers[it].toDouble(), gains[it], SoftEq.Q, sampleRate) else null }
+                val heard = DoubleArray(centers.size) { i -> filters.sumOf { it?.responseDb(centers[i].toDouble(), sampleRate) ?: 0.0 } }
+                for (i in centers.indices) if (usable[i]) {
+                    gains[i] = (gains[i] + SOLVE_STEP * (targetDb[i] - heard[i])).coerceIn(-MAX_BAND_DB, MAX_BAND_DB)
+                }
+            }
+            return gains
+        }
+
         /** The filters for [gainsDb] (bands near 0 dB or above what [sampleRate] can carry are left out) and the gain before them. */
         fun design(gainsDb: DoubleArray, sampleRate: Int): Pair<Array<Biquad>, Double> {
+            val bands = bandGains(gainsDb, sampleRate)
             val filters = SoftEq.CENTERS_HZ.indices
-                .filter { abs(gainsDb[it]) >= SoftEq.MIN_DB && SoftEq.CENTERS_HZ[it] < sampleRate * 0.45 }
-                .map { Biquad.peaking(SoftEq.CENTERS_HZ[it].toDouble(), gainsDb[it], SoftEq.Q, sampleRate) }
+                .filter { abs(bands[it]) >= SoftEq.MIN_DB && SoftEq.CENTERS_HZ[it] < sampleRate * 0.45 }
+                .map { Biquad.peaking(SoftEq.CENTERS_HZ[it].toDouble(), bands[it], SoftEq.Q, sampleRate) }
                 .toTypedArray()
             val peak = (0 until 64).maxOfOrNull { j ->
                 val hz = 20.0 * 1000.0.pow(j / 63.0) // 20 Hz … 20 kHz
