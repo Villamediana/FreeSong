@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 object PlaybackPulse {
     val playing = MutableStateFlow(false)
 
+    /**
+     * The YouTube id of the song the player stands on right now (playing or paused), null with no
+     * queue or no player. A song unliked while it plays stays on the phone until this moves on.
+     */
+    val current = MutableStateFlow<String?>(null)
+
     /** What this phone plays, or played last (null before anything). */
     val now = MutableStateFlow<Now?>(null)
 

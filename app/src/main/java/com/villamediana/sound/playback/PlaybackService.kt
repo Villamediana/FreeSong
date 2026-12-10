@@ -131,6 +131,8 @@ class PlaybackService : MediaLibraryService() {
     private var connectionLost = false
     private var network: android.net.ConnectivityManager.NetworkCallback? = null
     private var extendedAtCount = -1
+    /** The queue size a preview of what follows the list was last asked at (one ask per queue: the end asks again). */
+    private var previewTriedAtCount = -1
     /** What the listener did to this queue by hand, read as the mood of this listening ([followMood]). */
     private var mood = com.villamediana.sound.smart.QueueMood()
     /** The [mood] the app's picks already follow. */
@@ -151,7 +153,8 @@ class PlaybackService : MediaLibraryService() {
         strings = PlaybackStrings.from(this)
         streams = OnlineStreams(graph.scope, online = { hasInternet(this) }) { graph.youTube }
         artwork = ArtworkShare(this)
-        player = ExoPlayer.Builder(this, SeekBlend.renderers(this, seekBlend, soundTap.processor(), transposer, fadeShaper))
+        // The DNA hears the song as it is; the equalizer comes after it.
+        player = ExoPlayer.Builder(this, SeekBlend.renderers(this, seekBlend, soundTap.processor(), transposer, com.villamediana.sound.playback.effects.SoftEqProcessor(graph.softEq), fadeShaper))
             // The song playing is kept whole in memory (back buffer): going back in it, or seeking to
             // a part already heard, plays at once instead of downloading that part again.
             .setLoadControl(
@@ -221,7 +224,7 @@ class PlaybackService : MediaLibraryService() {
                 val tailShaper = FadeShaper()
                 // The song going out keeps the key it was playing in.
                 val tailKey = com.villamediana.sound.playback.pitch.TransposeProcessor(::transposeOf).also { tailTransposer = it }
-                val tailPlayer = ExoPlayer.Builder(this, FadeShaper.renderers(this, tailKey, tailShaper))
+                val tailPlayer = ExoPlayer.Builder(this, FadeShaper.renderers(this, tailKey, com.villamediana.sound.playback.effects.SoftEqProcessor(graph.softEq), tailShaper))
                     .setMediaSourceFactory(
                         DefaultMediaSourceFactory(StreamDataSources.factory(this, streams, AudioCache.get(this)))
                             .setLoadErrorHandlingPolicy(StreamLoadErrorPolicy()),
@@ -277,6 +280,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         PlaybackPulse.playing.value = false
+        PlaybackPulse.current.value = null
         saveNow()
         finishListen()
         crossfader.release()
@@ -538,6 +542,7 @@ class PlaybackService : MediaLibraryService() {
         mood = com.villamediana.sound.smart.QueueMood()
         moodAnswered = 0
         extendedAtCount = -1
+        previewTriedAtCount = -1
         extendRetries = 0
         consecutiveErrors = 0
         reorderOnNextTimeline = false
@@ -654,10 +659,12 @@ class PlaybackService : MediaLibraryService() {
     // ================================================================ autoplay / smart extension
 
     /**
-     * The queue never runs out (repeat off; "autoplay similar" on, or a smart queue): when one song
-     * is left after the playing one, songs like the last few of the list are added after it — your
-     * own that fit, with new ones from YouTube Music in between ([QueueContinuation]). They are
-     * marked as the app's: the queue shows them apart and "add to queue" goes before them.
+     * The queue never runs out (repeat off; "autoplay similar" on, or a smart queue): songs like the
+     * ones being heard and the last few of the list are added after it — your own that fit, with
+     * new ones from YouTube Music in between ([QueueContinuation]). They come as soon as the queue
+     * starts (the listener sees what follows the list's end, and can take out or move what they
+     * don't want, long before it ends), and more come when few are left. They are marked as the
+     * app's: the queue shows them apart and "add to queue" goes before them.
      * [again] = called by the extension itself (its retry, or a queue that changed meanwhile).
      */
     private fun maybeExtend(again: Boolean = false) {
@@ -674,10 +681,14 @@ class PlaybackService : MediaLibraryService() {
         val current = player.currentMediaItemIndex
         if (current == C.INDEX_UNSET) return
         val order = playOrder()
-        if (order.size - 1 - order.playIndexOf(current) > QueueContinuation.WHEN_LEFT) return
-        if ((!again && extendJob?.isActive == true) || extendedAtCount == count) return
-        extendedAtCount = count
+        val at = order.playIndexOf(current)
         val items = (0 until order.size).map { player.getMediaItemAt(order.timelineIndexOf(it)) }
+        // Suggestions already waiting after the list: more only when few songs are left.
+        val nearEnd = order.size - 1 - at <= QueueContinuation.WHEN_LEFT
+        val previewed = (at + 1 until items.size).any { MediaItems.isSuggested(items[it]) }
+        if (!nearEnd && (previewed || previewTriedAtCount == count)) return
+        if ((!again && extendJob?.isActive == true) || (nearEnd && extendedAtCount == count)) return
+        if (nearEnd) extendedAtCount = count else previewTriedAtCount = count
         val src = source
         val seed = Random.nextLong()
         extendJob = scope.launch {
@@ -690,7 +701,8 @@ class PlaybackService : MediaLibraryService() {
                 .getOrDefault(com.villamediana.sound.smart.Session())
             // And in the mood of this queue: what the listener pulled up in it or took out by hand.
             val feeling = mood.fresh(System.currentTimeMillis())
-            val seeds = QueueContinuation.seeds(list, skipped = session.skipped + feeling.unwanted, anchor = QueueContinuation.anchor(src, list))
+            val heard = if (at in list.indices && list.size == items.size) list.take(at + 1) else emptyList()
+            val seeds = QueueContinuation.seeds(list, skipped = session.skipped + feeling.unwanted, anchor = QueueContinuation.anchor(src, list), heard = heard)
             val tuned = runCatching {
                 graph.songRadio.inMood(seeds, feeling, list.mapNotNullTo(HashSet()) { it.videoId }, QueueContinuation.SIZE + 10, Random(seed), session)
             }.getOrNull()
@@ -711,16 +723,18 @@ class PlaybackService : MediaLibraryService() {
                     queuedIds = list.mapTo(HashSet()) { it.id },
                     queuedVideoIds = list.mapNotNullTo(HashSet()) { it.videoId },
                     byVideoId = byVideo,
-                ).ifEmpty { QueueContinuation.again(list, lib, taste, seed) }
+                    // Songs of yours again only when the list is really ending: a preview shows only what is new.
+                ).ifEmpty { if (nearEnd) QueueContinuation.again(list, lib, taste, seed) else emptyList() }
             }
             if (player.mediaItemCount != count) {
                 // The queue changed meanwhile: decide again for the queue as it is now.
-                extendedAtCount = -1
+                if (nearEnd) extendedAtCount = -1 else previewTriedAtCount = -1
                 maybeExtend(again = true)
                 return@launch
             }
             if (more.isEmpty()) {
-                retryExtend(count)
+                // Nothing new for the preview: the end of the list will ask again.
+                if (nearEnd) retryExtend(count)
                 return@launch
             }
             extendRetries = 0
@@ -801,7 +815,9 @@ class PlaybackService : MediaLibraryService() {
             }.getOrNull()
             val lean = tuned?.lean ?: com.villamediana.sound.smart.MoodLean(feeling)
             val radio = tuned?.songs.orEmpty()
-            val want = MoodQueue.wanted(feeling, answered, ruledOut = upcoming.count { it.pick && lean.rulesOut(it.track) })
+            // Up to the furthest song the listener moved by hand, nothing changes: only what comes after it adapts.
+            val keep = MoodQueue.pinned(upcoming, feeling)
+            val want = MoodQueue.wanted(feeling, answered, ruledOut = upcoming.drop(keep).count { it.pick && lean.rulesOut(it.track) })
             val lib = libraryTracks()
             val taste = taste()
             val byVideo = localByVideoId(radio.map { it.videoId })
@@ -820,7 +836,7 @@ class PlaybackService : MediaLibraryService() {
             // (The queue's items are made here, on the player's thread, like every other one.)
             val added = more.map { MoodQueue.Entry(mediaItemOf(it), it, true) }
             // Shuffled, the places belong to the shuffle: the new songs only come in at the end.
-            val after = if (shuffled) upcoming + added else MoodQueue.remake(upcoming, added, lean)
+            val after = if (shuffled) upcoming + added else MoodQueue.remake(upcoming, added, lean, keep)
             if (mediaKeys() != keys || player.currentMediaItemIndex != current || player.shuffleModeEnabled != shuffled) {
                 // The queue changed meanwhile: asked again at the next song, for the queue as it is then.
                 moodAnswered = answered
@@ -875,7 +891,31 @@ class PlaybackService : MediaLibraryService() {
     /** The online song being listened to (its metadata goes with the listen). */
     private var listeningOnline: OnlineItem? = null
 
+    /** The song being listened to and its place in the play order (to tell a skip forward from going back). */
+    private var listeningItem: MediaItem? = null
+    private var listeningAt = -1
+
+    /**
+     * The song that was playing was skipped forward before [SKIP_SIGNAL_MS]: when the app had
+     * picked it (a suggestion, or a song of a live radio), the queue's mood takes it as a soft
+     * "not now" ([QueueMood.skipped]) and what comes next adapts at once ([followMood]).
+     */
+    private fun noteSkip() {
+        val item = listeningItem ?: return
+        val from = listeningAt
+        // Passed over because it failed to play: says nothing of the mood.
+        if (player.playerError != null || listen.listenedMs >= SKIP_SIGNAL_MS) return
+        val to = playOrder().playIndexOf(player.currentMediaItemIndex)
+        if (from < 0 || to <= from) return
+        val track = MediaItems.trackId(item)?.let(tracksById::get) ?: MediaItems.onlineTrack(item) ?: return
+        if (!MoodQueue.isPick(track, MediaItems.isSuggested(item), source, mood)) return
+        val now = System.currentTimeMillis()
+        mood = mood.fresh(now).skipped(track, now)
+    }
+
     private fun startListen(item: MediaItem?) {
+        listeningItem = item
+        listeningAt = if (item == null || player.mediaItemCount == 0) -1 else playOrder().playIndexOf(player.currentMediaItemIndex)
         val id = listenId(item) ?: return
         listeningOnline = MediaItems.onlineItem(item)
         // The DNA: what the song sounds like, measured as it plays — unless it was measured enough already.
@@ -1044,6 +1084,13 @@ class PlaybackService : MediaLibraryService() {
         pulseNow(at = snap.savedAt)
     }
 
+    /** The song the player stands on ([PlaybackPulse.current]): a song unliked now leaves the phone only after it. */
+    private fun pulseCurrent() {
+        val item = player.currentMediaItem.takeIf { player.mediaItemCount > 0 }
+        PlaybackPulse.current.value = item?.let { MediaItems.videoId(it) ?: MediaItems.trackId(it)?.let(tracksById::get)?.videoId }
+            ?.takeIf(String::isNotBlank)
+    }
+
     /** What plays here, for the computer's mini player ([PlaybackPulse.now], social/NowShare). */
     private fun pulseNow(seeked: Boolean = false, at: Long = System.currentTimeMillis()) {
         val t = currentTrack() ?: return
@@ -1123,6 +1170,8 @@ class PlaybackService : MediaLibraryService() {
             // A metadata refresh of the playing song (replaceMediaItem) is not a new listen.
             val sameSong = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                 listenId(mediaItem) == listen.currentTrackId
+            // One of the app's picks passed over as soon as it started: the queue hears "not this now".
+            if (!sameSong && reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) noteSkip()
             if (!sameSong) {
                 finishListen()
                 startListen(mediaItem)
@@ -1143,6 +1192,7 @@ class PlaybackService : MediaLibraryService() {
             }
             updateButtons()
             pulseNow()
+            pulseCurrent()
             maybeExtend()
             // Edits to the queue not answered yet (its sheet still open, or the answer came too soon).
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) followMood()
@@ -1180,6 +1230,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onTimelineChanged(timeline: Timeline, reason: Int) {
             if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
             updateWakeMode()
+            pulseCurrent()
             if (timeline.isEmpty) {
                 finishListen()
                 forgetSavedQueue()
@@ -1665,6 +1716,8 @@ class PlaybackService : MediaLibraryService() {
         const val TASTE_TTL_MS = 5 * 60_000L
         /** With less than this left of the song, the next one is not changed under it ([followMood]). */
         const val MOOD_NOT_BEFORE_END_MS = 25_000L
+        /** A pick of the app skipped before this much of it was heard tells the queue "not now". */
+        const val SKIP_SIGNAL_MS = 30_000L
         const val SAVE_DEBOUNCE_MS = 1_500L
         const val POSITION_SAVE_MS = 15_000L
         const val MAX_SKIPS_ON_ERROR = 5

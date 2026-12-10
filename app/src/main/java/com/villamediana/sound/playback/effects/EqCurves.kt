@@ -18,8 +18,17 @@ object EqCurves {
     /** Octave grid the presets are drawn on (ISO centres, 31.5 Hz … 16 kHz). */
     val GRID_HZ: DoubleArray = doubleArrayOf(31.5, 63.0, 125.0, 250.0, 500.0, 1_000.0, 2_000.0, 4_000.0, 8_000.0, 16_000.0)
 
-    /** Target gain (dB) of [preset] at each point of [GRID_HZ]. Kept within ±6 dB so nothing clips hard. */
-    fun curve(preset: EqPreset): DoubleArray = when (preset) {
+    /**
+     * How strongly the presets are drawn: the shapes below were ±6 dB and were barely heard; at
+     * ±9 dB they are, and [SoftEq]'s headroom and soft top keep a boost from clipping.
+     */
+    const val STRENGTH = 1.5
+
+    /** Target gain (dB) of [preset] at each point of [GRID_HZ], within ±9 dB. */
+    fun curve(preset: EqPreset): DoubleArray = shape(preset).let { s -> DoubleArray(s.size) { s[it] * STRENGTH } }
+
+    /** The preset's shape, at ±6 dB. */
+    private fun shape(preset: EqPreset): DoubleArray = when (preset) {
         //                                 31.5   63    125   250   500    1k    2k    4k    8k   16k
         EqPreset.FLAT -> doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         // Weight under 250 Hz; nothing above.

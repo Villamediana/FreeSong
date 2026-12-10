@@ -14,8 +14,11 @@ import com.villamediana.sound.smart.Taste
  * that song from sight, however long it plays. Pure: the radios come from outside.
  */
 internal object QueueContinuation {
-    /** More songs come when this many (or fewer) are left after the one playing. */
-    const val WHEN_LEFT = 1
+    /** With the suggestions already showing, more come when this many (or fewer) songs are left after the one playing. */
+    const val WHEN_LEFT = 3
+
+    /** The songs just heard the continuation looks back on for the one being heard (the skipped ones passed over). */
+    private const val HEARD = 3
 
     /** Songs added each time. */
     const val SIZE = 20
@@ -40,17 +43,26 @@ internal object QueueContinuation {
     const val RETRIES = 3
 
     /**
-     * Video ids to start radios from: the list's last songs (play order) that YouTube knows, the
-     * latest first — the ones [skipped] just now left out (what is being heard leads, not what was
-     * passed over), unless every one was skipped. A radio's own song ([anchor]) is always one of
-     * them, right after the latest: the radio follows what is being heard without drifting away
-     * from the song it was started from.
+     * Video ids to start radios from: the song being heard ([heard]'s last one not skipped just now)
+     * first — the continuation follows what plays, not only how the list ends — then the list's
+     * last songs (play order) that YouTube knows, the latest first; the ones [skipped] just now
+     * left out (what is being heard leads, not what was passed over), unless every one was
+     * skipped. A radio's own song ([anchor]) is always one of them, right after the latest: the
+     * radio follows what is being heard without drifting away from the song it was started from.
      */
-    fun seeds(queue: List<Track>, count: Int = SEEDS, skipped: Set<String> = emptySet(), anchor: String? = null): List<String> {
+    fun seeds(
+        queue: List<Track>,
+        count: Int = SEEDS,
+        skipped: Set<String> = emptySet(),
+        anchor: String? = null,
+        heard: List<Track> = emptyList(),
+    ): List<String> {
         val tail = queue.takeLast(TAIL).asReversed()
             .mapNotNull { it.videoId?.takeIf(String::isNotBlank) }
             .distinct()
-        val latest = tail.filter { it !in skipped }.ifEmpty { tail }.take(count)
+        val now = heard.asReversed().take(HEARD).mapNotNull { it.videoId?.takeIf(String::isNotBlank) }
+            .firstOrNull { it !in skipped }
+        val latest = (listOfNotNull(now) + tail.filter { it !in skipped }.ifEmpty { tail }).distinct().take(count)
         if (anchor.isNullOrBlank() || anchor in latest) return latest
         return latest.take(1) + anchor + latest.drop(1)
     }

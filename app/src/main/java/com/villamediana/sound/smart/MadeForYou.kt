@@ -4,17 +4,20 @@ import com.villamediana.sound.data.asTransientTrack
 import com.villamediana.sound.data.db.Track
 import com.villamediana.sound.online.RemoteTrack
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.random.Random
 
 /**
- * "Feitos pra você": up to [MAX_MIXES] mixes, one per genre you listen to most. Each one takes your
- * songs of that genre and new ones in the same style: the YouTube Music radios of several of its
- * songs are compared, and the songs (and artists) they agree on are the style's core — a radio that
- * goes off on its own counts less. Your songs closest to that core come first. Made once a day: the
- * next day brings other songs — of yours and new — because what a mix showed in the last days
- * counts less, the radios start from other songs of yours and a little chance moves the rest. A
- * heart is one sign among the others (what you really listen to says more). Pure: the radios come
- * in from outside.
+ * "Feitos pra você": up to [MAX_MIXES] mixes, one per genre you are listening to now — what you
+ * have heard these days (on the phone and streamed) and in this part of the day, not how many
+ * songs of it the library holds. Each one takes your songs of that genre and new ones in the same
+ * style: the YouTube Music radios of several of its songs are compared, and the songs (and
+ * artists) they agree on are the style's core — a radio that goes off on its own counts less. Your
+ * songs heard lately and the ones that fit this moment come first. Made again each 6-hour period
+ * (the morning's mixes aren't the night's): the next ones bring other songs — of yours and new —
+ * because what a mix showed in the last days counts less, the radios start from other songs of
+ * yours and a little chance moves the rest. A heart is one sign among the others (what you really
+ * listen to says more). Pure: the radios come in from outside.
  */
 object MadeForYou {
     const val MAX_MIXES = 3
@@ -42,6 +45,18 @@ object MadeForYou {
     private const val SEED_POOL = 12
     /** How much chance moves a new song (what the radios agree on still leads). */
     private const val CHANCE_NEW = 0.5
+    /** How far up a song of yours heard in the last days moves (less the longer ago: [RECENT_HALF_LIFE_MS]). */
+    private const val RECENT = 2.0
+    private const val RECENT_HALF_LIFE_MS = 5L * DAY_MS
+    /** How far a song of yours moves for fitting this moment (the part of the day, the place: [Taste.fit]). */
+    private const val FIT = 3.0
+    /** What decides the genres: how hot they are these days, the taste of the moment (streamed songs too), the plays of the month, the library. */
+    private const val GENRE_HEAT = 0.4
+    private const val GENRE_TASTE = 0.35
+    private const val GENRE_PLAYS = 0.15
+    private const val GENRE_SIZE = 0.10
+    /** How much more a new song by an artist you like counts (a share of how close it is to the style). */
+    private const val TASTE_NEW = 0.3
 
     /** What a mix is made of before its new songs arrive. */
     data class Plan(
@@ -57,16 +72,27 @@ object MadeForYou {
     data class Labels(val title: (String) -> String, val untitled: String, val subtitle: (String) -> String)
 
     /**
-     * The day's plans: the top genres (by songs and recent plays), in each the songs of yours
-     * you've been listening to first — the ones a mix had in the last days ([seen]: [shownKey] →
-     * 0..1) further down, so they take turns.
+     * The period's plans: the genres you are into now ([genreTaste]: the taste of the moment, from
+     * everything heard, streamed songs too — genre name → 0..1; and your songs of each heard these
+     * days), in each the songs of yours you've been listening to and the ones of this moment first
+     * — the ones a mix had in the last days ([seen]: [shownKey] → 0..1) further down, so they take
+     * turns. [day] seeds the chance (the period the mixes are made for: a 6-hour slot).
      */
-    fun plan(library: List<Track>, taste: Taste, day: Long, seen: Map<String, Double> = emptyMap()): List<Plan> {
+    fun plan(
+        library: List<Track>,
+        taste: Taste,
+        day: Long,
+        seen: Map<String, Double> = emptyMap(),
+        genreTaste: (String) -> Double = { 0.0 },
+    ): List<Plan> {
         val songs = library.distinctBy(::shownKey)
         if (songs.isEmpty()) return emptyList()
         fun plays(t: Track) = taste.recentPlays[t.id] ?: 0
+        fun heat(t: Track) = t.lastPlayedAt?.let { 0.5.pow((taste.now - it).coerceAtLeast(0).toDouble() / RECENT_HALF_LIFE_MS) } ?: 0.0
+        fun fit(t: Track) = ln((taste.fit[t.id] ?: 1.0).coerceAtLeast(0.05))
         fun score(t: Track, rnd: Random) =
             (if (t.liked) LIKED else 0.0) + 2.0 * ln(1.0 + plays(t)) + 0.5 * ln(1.0 + t.playCount) +
+                RECENT * heat(t) + FIT * fit(t) +
                 rnd.nextDouble() * CHANCE - SEEN * (seen[shownKey(t)] ?: 0.0)
 
         fun build(key: String, genre: String?, list: List<Track>): Plan {
@@ -76,8 +102,17 @@ object MadeForYou {
         }
 
         val byGenre = songs.filter { !it.genre.isNullOrBlank() }.groupBy { it.genre!!.trim().lowercase() }
+        // Not the genre with the most songs in the library: the ones being heard now lead.
+        val heatOf = byGenre.mapValues { (_, v) -> v.sumOf(::heat) }
+        val playsOf = byGenre.mapValues { (_, v) -> v.sumOf(::plays).toDouble() }
+        val tasteOf = byGenre.mapValues { (key, v) -> genreTaste(v.firstOrNull()?.genre?.trim() ?: key).coerceIn(0.0, 1.0) }
+        fun share(m: Map<String, Double>, key: String) = m.values.maxOrNull()?.takeIf { it > 0 }?.let { (m[key] ?: 0.0) / it } ?: 0.0
+        val biggest = (byGenre.values.maxOfOrNull { it.size } ?: 1).toDouble()
+        val genreScore = byGenre.mapValues { (key, v) ->
+            GENRE_HEAT * share(heatOf, key) + GENRE_TASTE * share(tasteOf, key) + GENRE_PLAYS * share(playsOf, key) + GENRE_SIZE * v.size / biggest
+        }
         val plans = byGenre.entries
-            .sortedWith(compareByDescending<Map.Entry<String, List<Track>>> { (_, v) -> v.size + 2 * v.sumOf(::plays) }.thenBy { it.key })
+            .sortedWith(compareByDescending<Map.Entry<String, List<Track>>> { genreScore.getValue(it.key) }.thenBy { it.key })
             .take(MAX_MIXES)
             .map { (key, list) ->
                 val name = list.groupingBy { it.genre!!.trim() }.eachCount().maxByOrNull { it.value }!!.key
@@ -115,6 +150,8 @@ object MadeForYou {
         count: Int = NEW,
         seen: Map<String, Double> = emptyMap(),
         rnd: Random? = null,
+        /** The taste of the moment: artists you like count a little more ([TASTE_NEW]), what you avoid stays out. */
+        taste: TasteProfile? = null,
     ): List<RemoteTrack> {
         val lists = radios.map { r -> r.distinctBy { it.videoId } }.filter { it.isNotEmpty() }
         if (lists.isEmpty() || count <= 0) return emptyList()
@@ -132,7 +169,7 @@ object MadeForYou {
         val found = LinkedHashMap<String, RemoteTrack>()
         lists.forEachIndexed { i, r ->
             r.forEachIndexed { pos, t ->
-                if (t.videoId in inLibrary) return@forEachIndexed
+                if (t.videoId in inLibrary || taste?.avoids(t.videoId, t.artist) == true) return@forEachIndexed
                 found.putIfAbsent(t.videoId, t)
                 score.merge(t.videoId, weights[i] * (1.5 - pos.toDouble() / r.size), Double::plus)
             }
@@ -140,7 +177,8 @@ object MadeForYou {
         val firstSeen = found.keys.withIndex().associate { (i, id) -> id to i }
         val total = found.values.associate { t ->
             val close = score.getValue(t.videoId) + 0.4 * ((radiosWith[artistKey(t.artist)] ?: 1) - 1)
-            t.videoId to close * Picks.fresh(seen[t.videoId]) + (rnd?.nextDouble() ?: 0.0) * CHANCE_NEW
+            val liked = 1.0 + TASTE_NEW * (taste?.affinityOf(t.artist) ?: 0.0)
+            t.videoId to close * liked * Picks.fresh(seen[t.videoId]) + (rnd?.nextDouble() ?: 0.0) * CHANCE_NEW
         }
         val ranked = found.values.sortedWith(compareByDescending<RemoteTrack> { total.getValue(it.videoId) }.thenBy { firstSeen.getValue(it.videoId) })
 

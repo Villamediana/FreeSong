@@ -102,4 +102,14 @@ class QueueContinuationTest {
         assertTrue(again.none { it.id in recent })
         assertEquals(emptyList<Track>(), QueueContinuation.again(queue, emptyList(), neutralTaste(), seed = 1))
     }
+
+    @Test fun theSongBeingHeardLeadsTheSeedsNotOnlyTheListsEnd() {
+        val queue = listOf(online("now"), online("x1"), online("x2"), online("end1"), online("end2"))
+        // At the start of a long radio, what follows its end comes from the song playing and from its end.
+        assertEquals(listOf("now", "end2", "end1"), QueueContinuation.seeds(queue, heard = queue.take(1)))
+        // A song skipped just now doesn't lead: the one heard before it does.
+        assertEquals(listOf("x1", "end2", "end1"), QueueContinuation.seeds(queue, skipped = setOf("x2"), heard = queue.take(3)))
+        // Without anything heard, as before.
+        assertEquals(listOf("end2", "end1", "x2"), QueueContinuation.seeds(queue))
+    }
 }

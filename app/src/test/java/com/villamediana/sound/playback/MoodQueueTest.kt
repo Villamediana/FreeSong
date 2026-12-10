@@ -66,4 +66,64 @@ class MoodQueueTest {
         assertEquals(0, MoodQueue.wanted(mood, answered = mood.rev, ruledOut = 0))
         assertEquals(MoodQueue.MAX_NEW, MoodQueue.wanted(mood, answered = 0, ruledOut = 40))
     }
+
+    @Test fun aListShownAsAListNeverMovesOnlyALiveRadioDoes() {
+        val t = track("x", "A")
+        // Started from a song (its YouTube id, or a library song's id): a live radio, it adapts.
+        assertTrue(MoodQueue.isLiveRadio(PlaySource(PlaySource.Type.RADIO, "Rádio", "dQw4w9WgXcQ")))
+        assertTrue(MoodQueue.isLiveRadio(PlaySource(PlaySource.Type.RADIO, "Rádio", "42")))
+        // The Home's lists, a genre's recommendations, a friend's top songs: lists, they stay as they are.
+        for (id in listOf("discover:foryou", "discover:discoveries", "genre-recs:Rock", "top:abc")) {
+            val list = PlaySource(PlaySource.Type.RADIO, "Lista", id)
+            assertFalse(id, MoodQueue.isLiveRadio(list))
+            assertFalse(id, MoodQueue.isPick(t, suggested = false, source = list, mood = QueueMood()))
+            // Its suggestions after the end still follow the mood.
+            assertTrue(id, MoodQueue.isPick(t, suggested = true, source = list, mood = QueueMood()))
+        }
+        assertFalse(MoodQueue.isLiveRadio(PlaySource(PlaySource.Type.PLAYLIST, "Minha", "7")))
+        assertFalse(MoodQueue.isLiveRadio(null))
+    }
+
+    @Test fun nothingChangesUpToTheSongTheListenerMovedOnlyWhatComesAfterIt() {
+        // A radio: every song a pick. The listener pulled "q" up to the third place.
+        val q = track("q", "Quiet")
+        val feeling = QueueMood().removed(track("gone", "Loud"), pick = true, now = now).raised(q, now)
+        val upcoming = listOf(
+            entry("a", "Loud", pick = true),
+            entry("b", "Other", pick = true),
+            MoodQueue.Entry("q", q, false),
+            entry("c", "Loud", pick = true),
+            entry("d", "Quiet", pick = true),
+        )
+        val keep = MoodQueue.pinned(upcoming, feeling)
+        assertEquals(3, keep)
+        val after = MoodQueue.remake(upcoming, listOf(entry("n", "Quiet", pick = true)), MoodLean(feeling), keep)
+        // "a" and "b" stay, even "a" by the artist taken out: they come before what was moved.
+        assertEquals(listOf("a", "b", "q"), ids(after).take(3))
+        // After it, the mood leads: the quiet ones first, the loud one last.
+        assertEquals(listOf("d", "n", "c"), ids(after).drop(3))
+        assertEquals(3, MoodQueue.firstChange(upcoming, after))
+    }
+
+    @Test fun withNothingMovedTheWholeRadioAdapts() {
+        val feeling = QueueMood().removed(track("gone", "Loud"), pick = true, now = now)
+        val upcoming = listOf(entry("a", "Loud", pick = true), entry("b", "Other", pick = true))
+        assertEquals(0, MoodQueue.pinned(upcoming, feeling))
+        assertEquals(listOf("b", "a"), ids(MoodQueue.remake(upcoming, emptyList(), MoodLean(feeling))))
+    }
+
+    @Test fun inAListOfYoursNewSongsComeOnlyAfterItsEnd() {
+        // A playlist: its songs are the listener's; only the suggestions after it are picks.
+        val upcoming = listOf(
+            entry("m1", "Loud", pick = false),
+            entry("m2", "Quiet", pick = false),
+            entry("m3", "Loud", pick = false),
+            entry("s1", "Loud", pick = true),
+            entry("s2", "Quiet", pick = true),
+        )
+        val after = MoodQueue.remake(upcoming, listOf(entry("n1", "Quiet", pick = true), entry("n2", "Else", pick = true)), lean)
+        assertEquals(listOf("m1", "m2", "m3"), ids(after).take(3))
+        assertTrue(ids(after).drop(3).containsAll(listOf("s2", "n1", "n2")))
+        assertFalse("the artist taken out twice leaves", "s1" in ids(after))
+    }
 }

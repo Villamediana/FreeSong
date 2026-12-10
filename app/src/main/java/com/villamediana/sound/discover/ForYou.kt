@@ -32,8 +32,9 @@ import kotlin.random.Random
 /**
  * The Home's suggestions, from what the listener actually likes ([TasteProfile]: everything heard
  * on the phone and streamed, the skips, the hearts, the picked genres):
- * - "Descobertas pra você": the day's new songs, from the radios of their best loved songs across
- *   their genres; the same all day, new the next.
+ * - "Descobertas pra você": new songs from the radios of the songs they are into now, across
+ *   their genres, in the taste of this part of the day (made again each 6-hour slot: the morning's
+ *   aren't the night's).
  * - "Porque você curte <artista>": their favourite artist right now and another one taking turns,
  *   fixed for the 6-hour slot (it doesn't change with every song played).
  * - The genre shelves of the genres they listen to (and picked), leaning to their artists.
@@ -190,15 +191,19 @@ class ForYou(
         }
     }
 
-    /** "Descobertas pra você": made once a day; the ones skipped since leave the row. */
+    /**
+     * "Descobertas pra você": made once per 6-hour slot, in the taste of that moment (the part of
+     * the day, the weekday, the place: [profileNow]) and from what is being heard these days; the
+     * ones skipped since leave the row.
+     */
     suspend fun discoveries(): List<RemoteTrack> {
-        val p = profile()
+        val p = profileNow()
         if (p.isEmpty) return emptyList()
         val inLibrary = library.allTracks().mapNotNullTo(HashSet()) { it.videoId }
-        val day = SmartMixes.dayNumber(clock())
-        val list = discover.daily("discoveries-v2", day) {
-            // Another draw of the songs they start from each day, and what the last days showed behind.
-            val rnd = Random(day * 1_000_003L + 7)
+        val slot = GenreCatalog.slotOf(clock())
+        val list = discover.daily("discoveries-v3", slot) {
+            // Another draw of the songs they start from each slot, and what the last days showed behind.
+            val rnd = Random(slot * 1_000_003L + 7)
             val seeds = p.seeds(DISCOVERY_SEEDS, rnd).mapNotNull { it.videoId }
             Recommend.fromRadios(radios(seeds), p, inLibrary + seeds, DISCOVERIES, seen = discover.shown(), rnd = rnd)
         }
@@ -248,7 +253,8 @@ class ForYou(
      * it is a real part of the listening), the most listened first.
      */
     suspend fun genres(favorites: Collection<String>): List<GenreDef> {
-        val p = profile()
+        // In the taste of the moment: the genres of this part of the day and of these days lead.
+        val p = profileNow()
         val top = p.genres.firstOrNull()?.score ?: 0.0
         val ids = p.genres.filter { it.picked || it.score >= LEARNED_SHARE * top }.map { it.id }
             .let { learned -> learned + favorites.filter { it !in learned } }

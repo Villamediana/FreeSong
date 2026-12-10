@@ -100,7 +100,7 @@ class MadeForYouStoreTest {
         // A young mix grows with the library through the day.
         runBlocking { (2..4).forEach { library.insertTrack(song(it)) } }
         val grown = refreshUntil { mixes -> mixes.singleOrNull()?.tracks?.count { it.id > 0 } == 4 }
-        assertTrue(grown[0].tracks.any { it.title == "New 1" })
+        assertTrue(grown[0].tracks.any { it.title.startsWith("New ") })
     }
 
     @Test fun newSongsThatFailedAreAskedAgainAndAFullMixStaysAsItIs() {

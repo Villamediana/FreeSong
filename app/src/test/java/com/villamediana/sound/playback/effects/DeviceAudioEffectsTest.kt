@@ -358,4 +358,27 @@ class DeviceAudioEffectsTest {
         effects(MemoryStore(), factory, probe = false)
         assertEquals(0, factory.probes)
     }
+
+    @Test
+    fun withSoundsOwnEqualizerTheCurveGoesToItOnTenBandsWhateverThePhoneHas() = runTest {
+        val soft = SoftEq()
+        // A phone with no equalizer at all, only bass boost.
+        val bassOnly = EffectCaps(emptyList(), 0, 0, bassBoost = true, virtualizer = false)
+        val factory = FakeFactory(probeCaps = bassOnly, sessionCaps = bassOnly)
+        val store = MemoryStore(EffectsSettings(enabled = true, preset = EqPreset.ROCK))
+        val fx = DeviceAudioEffects(store, factory, backgroundScope, probeOnStart = true, soft = soft).also { runCurrent() }
+        fx.attach(7)
+        val s = fx.state.value
+        assertTrue(s.available)
+        assertEquals(SoftEq.CENTERS_HZ, s.bands.map { it.centerHz })
+        assertEquals(SoftEq.MAX_MB, s.maxLevelMb)
+        val rock = EqCurves.presetLevels(EqPreset.ROCK, SoftEq.CENTERS_HZ, SoftEq.MIN_MB, SoftEq.MAX_MB)
+        assertEquals(rock, s.bands.map { it.levelMb })
+        // The curve is Sound's: the phone's chain gets no levels, only the bass boost.
+        assertTrue(soft.setting.active)
+        assertEquals(rock.map { it / 100.0 }, soft.setting.gainsDb.toList())
+        assertTrue(factory.opened.getValue(7).last.levelsMb.isEmpty())
+        fx.setEnabled(false)
+        assertFalse(soft.setting.active)
+    }
 }

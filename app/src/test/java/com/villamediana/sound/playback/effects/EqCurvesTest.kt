@@ -19,7 +19,7 @@ class EqCurvesTest {
             for (bands in listOf(five, ten)) {
                 val levels = EqCurves.presetLevels(preset, bands, -1500, 1500)
                 assertEquals("$preset on ${bands.size} bands", bands.size, levels.size)
-                assertTrue("$preset stays gentle", levels.all { it in -600..600 })
+                assertTrue("$preset stays within ±9 dB", levels.all { it in -900..900 })
             }
         }
         assertEquals(List(5) { 0 }, EqCurves.presetLevels(EqPreset.FLAT, five, -1500, 1500))
@@ -44,19 +44,19 @@ class EqCurvesTest {
     fun fiveBandValuesAreInterpolatedInLogFrequency() {
         // 230 Hz sits between 125 Hz (+4.5 dB) and 250 Hz (+2 dB) of the BASS curve.
         val t = ln(230.0 / 125.0) / ln(250.0 / 125.0)
-        val expected = (4.5 + (2.0 - 4.5) * t) * 100
+        val expected = (4.5 + (2.0 - 4.5) * t) * 100 * EqCurves.STRENGTH
         val actual = EqCurves.presetLevels(EqPreset.BASS, five, -1500, 1500)[1]
         assertEquals(expected, actual.toDouble(), 1.0)
-        // 60 Hz between 31.5 (+6) and 63 (+6) → exactly +6 dB.
-        assertEquals(600, EqCurves.presetLevels(EqPreset.BASS, five, -1500, 1500)[0])
+        // 60 Hz between 31.5 (+9) and 63 (+9) → exactly +9 dB.
+        assertEquals(900, EqCurves.presetLevels(EqPreset.BASS, five, -1500, 1500)[0])
     }
 
     @Test
     fun tenBandDeviceGetsTheGridValues() {
         val rock = EqCurves.presetLevels(EqPreset.ROCK, ten, -1500, 1500)
         // 62 Hz and 31 Hz are a hair off the grid; the rest are exact.
-        assertEquals(listOf(300, 100, -100, -150, 50, 250, 400, 450), rock.subList(2, 10))
-        assertEquals(500, rock[0])
+        assertEquals(listOf(450, 150, -150, -225, 75, 375, 600, 675), rock.subList(2, 10))
+        assertEquals(750, rock[0])
     }
 
     @Test

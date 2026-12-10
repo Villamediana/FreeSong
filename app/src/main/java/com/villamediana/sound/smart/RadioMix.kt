@@ -56,7 +56,8 @@ object RadioMix {
     /** How much each seed's radio counts: the song playing now most, the ones before less. */
     private val SEED_WEIGHTS = doubleArrayOf(1.0, 0.75, 0.55, 0.45)
     private const val WIDER_WEIGHT = 0.5
-    private const val AGREE = 0.5
+    /** What each more radio having a song adds: songs several of the seeds lead to keep the radio on course. */
+    private const val AGREE = 0.6
     /** How much more a song by the favourite artist counts (a share of how close it is, not a jump). */
     private const val TASTE = 0.3
     /** The same for an artist the friends like (all of it when they are listening along). */
@@ -64,13 +65,13 @@ object RadioMix {
     /** How much chance moves a song (the closest songs still lead; the rest changes from one start to the next). */
     private const val CHANCE = 0.5
     /** What a song only a radio of a radio has, by an artist the seeds' radios don't know, keeps of its closeness. */
-    private const val STRANGER = 0.5
+    private const val STRANGER = 0.35
     /** How far a song skipped in this moment goes down. */
     private const val SKIPPED = 1.6
     /** How far a song whose own sound fits this moment (more or less than its artist's) moves. */
     private const val SOUND = 0.6
     /** How far the mood of the queue (what was pulled up in it, what was taken out) moves a song: a share of how close it is. */
-    private const val MOOD = 0.6
+    private const val MOOD = 0.8
     /** At most this share of a radio is songs the listener already knows, while there are new ones. */
     const val KNOWN_SHARE = 1.0 / 3.0
 

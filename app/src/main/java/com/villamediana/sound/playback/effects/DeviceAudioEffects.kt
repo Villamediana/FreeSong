@@ -28,10 +28,12 @@ class DeviceAudioEffects internal constructor(
     private val factory: EffectFactory,
     private val scope: CoroutineScope,
     probeOnStart: Boolean,
+    /** Sound's own equalizer: when given, the curve goes to it (ten bands, every phone alike) instead of the phone's. */
+    private val soft: SoftEq? = null,
 ) : AudioEffectsController {
 
-    constructor(context: Context, scope: CoroutineScope) :
-        this(EffectsStore(context), AudioFxFactory(context.applicationContext), scope, probeOnStart = true)
+    constructor(context: Context, scope: CoroutineScope, soft: SoftEq) :
+        this(EffectsStore(context), AudioFxFactory(context.applicationContext, withEqualizer = false), scope, probeOnStart = true, soft = soft)
 
     private val lock = Any()
     private var settings = EffectsSettings()
@@ -141,12 +143,17 @@ class DeviceAudioEffects internal constructor(
         }
     }
 
-    private fun currentCaps(): EffectCaps? = chain?.caps ?: knownCaps
+    private fun currentCaps(): EffectCaps? {
+        val device = chain?.caps ?: knownCaps
+        if (soft == null) return device
+        return EffectCaps(SoftEq.CENTERS_HZ, SoftEq.MIN_MB, SoftEq.MAX_MB, bassBoost = device?.bassBoost == true, virtualizer = device?.virtualizer == true)
+    }
 
     private fun applyLocked(force: Boolean = false) {
         val caps = currentCaps()
         val levels = levelsFor(settings, caps)
-        chain?.apply(EffectConfig(settings.enabled, levels, settings.bassBoost, settings.virtualizer), force)
+        soft?.set(settings.enabled, levels)
+        chain?.apply(EffectConfig(settings.enabled, if (soft != null) emptyList() else levels, settings.bassBoost, settings.virtualizer), force)
         _state.value = stateOf(settings, caps, levels)
     }
 

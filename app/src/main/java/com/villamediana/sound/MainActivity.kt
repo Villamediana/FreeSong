@@ -62,6 +62,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Chords and translation turned on a day ago go back off.
+        lifecycleScope.launch { runCatching { SoundApplication.graph.settings.expireDayToggles() } }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

@@ -54,7 +54,14 @@ class TasteProfile private constructor(
     private val friendsLike: Map<String, Double> = friends.likes(),
 ) {
     /** A song of an artist, as the profile remembers it. */
-    data class SongTaste(val videoId: String?, val title: String, val score: Double, val genre: String?)
+    data class SongTaste(
+        val videoId: String?,
+        val title: String,
+        val score: Double,
+        val genre: String?,
+        /** The short memory alone (the last days): how much it is being listened to now. */
+        val recent: Double = 0.0,
+    )
 
     data class ArtistTaste(
         val key: String,
@@ -125,7 +132,7 @@ class TasteProfile private constructor(
      */
     fun favoritesNow(count: Int): List<ArtistTaste> =
         artists.filter { it.evidence >= 2 && it.songs.any { s -> s.videoId != null } }
-            .sortedByDescending { 0.55 * it.affinity + 0.45 * it.now }
+            .sortedByDescending { NOW_LEAN_FAVORITES * it.now + (1 - NOW_LEAN_FAVORITES) * it.affinity }
             .take(count)
 
     /**
@@ -137,9 +144,11 @@ class TasteProfile private constructor(
      */
     fun seeds(count: Int, rnd: Random? = null): List<SongTaste> {
         val liked = artists.filter { it.evidence >= 1 }
-        val order = if (rnd == null) liked else weightedOrder(liked, { it.key.hashCode().toLong() }, { it.affinity.coerceAtLeast(0.01) }, rnd)
+        // What is being listened to these days weighs as much as the taste of weeks: the
+        // suggestions follow the moment instead of the old favourites.
+        val order = if (rnd == null) liked else weightedOrder(liked, { it.key.hashCode().toLong() }, { (NOW_LEAN_SEEDS * it.now + (1 - NOW_LEAN_SEEDS) * it.affinity).coerceAtLeast(0.01) }, rnd)
         val firsts = order.mapNotNull { a ->
-            val songs = a.songs.filter { it.videoId != null }
+            val songs = a.songs.filter { it.videoId != null }.sortedByDescending { it.score + RECENT_SONG * it.recent }
             (if (rnd == null) songs.firstOrNull() else songs.take(SEED_SONGS).randomOrNull(rnd))?.let { a to it }
         }
         val byGenre = firsts.groupBy { it.first.genre }.values.map { it.toMutableList() }.toMutableList()
@@ -155,10 +164,18 @@ class TasteProfile private constructor(
 
     companion object {
         const val LONG_HALF_LIFE_MS = 45L * DAY_MS
-        const val SHORT_HALF_LIFE_MS = 5L * DAY_MS
-        const val HEART_HALF_LIFE_MS = 240L * DAY_MS
-        const val LONG_SHARE = 0.7
-        const val SHORT_SHARE = 0.3
+        /** The moment: the last few days (it was 5; the suggestions lagged behind a change of mood). */
+        const val SHORT_HALF_LIFE_MS = 3L * DAY_MS
+        /** A heart is remembered for months, not the better part of a year (old hearts pulled everything back to them). */
+        const val HEART_HALF_LIFE_MS = 120L * DAY_MS
+        /** The weeks and the last days, nearly as much (it was 0.7 / 0.3: the old taste drowned the moment). */
+        const val LONG_SHARE = 0.55
+        const val SHORT_SHARE = 0.45
+        /** How much the last days lead the choice of the artists suggestions start from, and "Porque você curte…". */
+        const val NOW_LEAN_SEEDS = 0.5
+        const val NOW_LEAN_FAVORITES = 0.6
+        /** How much more a song heard these days counts among an artist's songs a suggestion starts from. */
+        const val RECENT_SONG = 2.0
         /** What one song can add to its artist (a song on repeat is not a whole artist). */
         const val SONG_CAP = 5.0
         /** A picked genre counts like this share of the strongest learned one. */
@@ -292,7 +309,7 @@ class TasteProfile private constructor(
                     now = short.coerceAtMost(1.0),
                     songs = x.songs.filter { it.long > 0 && it.videoId !in avoidSongs }
                         .sortedByDescending { it.long + it.short }
-                        .map { SongTaste(it.videoId, it.title, it.long + it.short, it.genre) },
+                        .map { SongTaste(it.videoId, it.title, it.long + it.short, it.genre, it.short) },
                     genre = GenreMatch.idOf(genreName),
                     evidence = x.evidence,
                 )
