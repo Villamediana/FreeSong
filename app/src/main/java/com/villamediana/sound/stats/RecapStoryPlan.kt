@@ -27,18 +27,8 @@ enum class RecapChapter(val seconds: Float) {
 enum class PartOfDay { DAWN, MORNING, AFTERNOON, NIGHT }
 
 object RecapStoryPlan {
-    /** In the song of the year's chapter: the tease (silence) lasts this long, then the reveal. */
+    /** In the song of the year's chapter: the tease lasts this long, then the reveal. */
     const val REVEAL_SECONDS = 3.2f
-
-    /** The #1 comes in past its opening, where it has already taken off (a long enough song). */
-    const val CROWN_START_MS = 30_000L
-    private const val CROWN_MIN_LENGTH_MS = 120_000L
-
-    /** Where the song of the year starts at its reveal: 30 s in for a song of 2 minutes or more. */
-    fun crownStartMs(song: RecapSong): Long {
-        val length = song.track?.durationMs?.takeIf { it > 0 } ?: song.remote?.durationMs ?: 0L
-        return if (length >= CROWN_MIN_LENGTH_MS) CROWN_START_MS else 0L
-    }
 
     /** The YouTube video of [song] (its clip behind the reveal), when it has one. */
     fun clipOf(song: RecapSong): String? = song.track?.videoId ?: song.remote?.videoId

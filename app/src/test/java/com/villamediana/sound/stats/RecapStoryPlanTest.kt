@@ -69,12 +69,9 @@ class RecapStoryPlanTest {
     }
 
     @Test
-    fun theSongOfTheYearStartsPastItsOpeningWhenItIsLongEnough() {
-        fun withLength(ms: Long?) = song(1).copy(remote = com.villamediana.sound.online.RemoteTrack("v1", "https://youtu.be/v1", "Song 1", "Artist 1", durationMs = ms))
-        assertEquals(RecapStoryPlan.CROWN_START_MS, RecapStoryPlan.crownStartMs(withLength(4 * 60_000L)))
-        assertEquals(0L, RecapStoryPlan.crownStartMs(withLength(90_000L)))
-        assertEquals(0L, RecapStoryPlan.crownStartMs(withLength(null)))
-        assertEquals("v1", RecapStoryPlan.clipOf(withLength(null)))
+    fun theSongOfTheYearShowsItsClipWhenItHasOne() {
+        val online = song(1).copy(remote = com.villamediana.sound.online.RemoteTrack("v1", "https://youtu.be/v1", "Song 1", "Artist 1"))
+        assertEquals("v1", RecapStoryPlan.clipOf(online))
         assertNull(RecapStoryPlan.clipOf(song(1)))
     }
 
