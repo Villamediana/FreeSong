@@ -581,6 +581,29 @@ class MediaPlayerConnection(
         )
     }
 
+    override fun positionNowMs(): Long = livePositionMs()
+
+    override fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean) {
+        if (tracks.isEmpty()) return
+        val start = index.coerceIn(0, tracks.lastIndex)
+        main.launch {
+            remember(tracks)
+            clearError()
+        }
+        send(
+            SessionProtocol.PLAY,
+            playArgs(tracks, start, source, SessionProtocol.SHUFFLE_OFF, smart = smart).apply {
+                putLong(SessionProtocol.ARG_START_POSITION, positionMs.coerceAtLeast(0))
+                putBoolean(SessionProtocol.ARG_AUTOPLAY, play)
+            },
+        )
+    }
+
+    override fun stop() = withController { c ->
+        c.stop()
+        c.clearMediaItems()
+    }
+
     // ================================================================ the computer (FreeSong on the web)
 
     /**

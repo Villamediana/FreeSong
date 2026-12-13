@@ -67,14 +67,6 @@ class RecapTest {
         assertEquals(listOf("https://i/b", "https://i/a"), r.covers.map { it.cover })
     }
 
-    @Test fun theYearInYourOwnNumberOneSong() {
-        val songs = listOf(RecapSong("v", "Oceano", "Djavan", null, plays = 10, listenedMs = 2_400_000))
-        // 4 minutes a play on average; 400 minutes in the year → 100 times in a row.
-        assertEquals(100L, RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = songs)))
-        // Songs under a minute (or nothing heard) don't make the comparison.
-        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = listOf(songs[0].copy(listenedMs = 300_000)))))
-        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000)))
-    }
 
     @Test fun theHomeCardCountsTheYearAndRanksItsCovers() {
         val span = Recaps.span(2026, zone)

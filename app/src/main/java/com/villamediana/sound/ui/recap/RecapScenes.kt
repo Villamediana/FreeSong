@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -167,6 +170,10 @@ private fun CoverWall(covers: List<com.villamediana.sound.stats.RecapCover>, t: 
     val gap = u(2.6f)
     val columns = 5
     val rows = 9
+    // Spread the most played around the middle, not all in the first column.
+    val columnCovers = remember(covers) {
+        List(columns) { c -> List(covers.size.coerceAtMost(rows)) { j -> covers[(j * columns + c * 2 + j) % covers.size] } }
+    }
     Box(
         Modifier.fillMaxSize().graphicsLayer {
             rotationZ = -13f
@@ -176,21 +183,26 @@ private fun CoverWall(covers: List<com.villamediana.sound.stats.RecapCover>, t: 
         },
         contentAlignment = Alignment.Center,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.wrapContentHeight(unbounded = true)) {
             for (c in 0 until columns) {
                 val down = c % 2 == 0
+                // Each column is a loop of its own covers: after one whole round the wall looks exactly
+                // the same, so it glides on without a jump or a cover popping in from nowhere.
+                val seq = columnCovers[c]
+                val extra = seq.size
                 Column(
                     verticalArrangement = Arrangement.spacedBy(gap),
-                    modifier = Modifier.graphicsLayer {
+                    modifier = Modifier.wrapContentHeight(unbounded = true).graphicsLayer {
                         val stride = (tile + gap).toPx()
-                        val drift = (clock * stride * (0.22f + 0.05f * c)) % stride
-                        translationY = if (down) drift - stride / 2f else stride / 2f - drift
+                        val round = seq.size * stride
+                        val d = (clock * stride * (0.22f + 0.05f * c) + c * stride / 3f) % round
+                        translationY = if (down) d - round / 2f else round / 2f - d
                     },
                 ) {
-                    for (row in 0 until rows) {
-                        val k = c * rows + row
-                        // Spread the most played around the middle, not all in the first column.
-                        val cover = covers[(row * columns + c * 2 + row) % covers.size]
+                    for (i in 0 until rows + extra) {
+                        val row = i - extra / 2
+                        val k = c * rows + i
+                        val cover = seq[i % seq.size]
                         val distance = kotlin.math.abs(row - rows / 2) + kotlin.math.abs(c - columns / 2)
                         Cover(
                             cover.cover,
@@ -236,13 +248,15 @@ internal fun FirstScene(r: Recap, t: Float, clock: Float) {
             Text(song.title, style = Big.copy(fontSize = usp(8f)), color = StoryText, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, 2.6f))
             Text(song.artist, style = Lead.copy(fontSize = usp(4.6f)), color = StoryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, 2.8f))
             Spacer(Modifier.height(u(5f)))
-            // How the story went on: it came back (or it never did).
+            // How the story went on: how many times it came back (nothing when it didn't).
             val again = song.plays - 1
-            Text(
-                if (again > 0) pluralStringResource(R.plurals.recap_first_again, again, again) else stringResource(R.string.recap_first_never),
-                style = Big.copy(fontSize = usp(4.8f)), color = StoryText, textAlign = TextAlign.Center,
-                modifier = Modifier.pop(t, 3.7f, 0.8f).clip(CircleShape).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = u(5f), vertical = u(2.2f)),
-            )
+            if (again > 0) {
+                Text(
+                    pluralStringResource(R.plurals.recap_first_again, again, again),
+                    style = Big.copy(fontSize = usp(4.8f)), color = StoryText, textAlign = TextAlign.Center,
+                    modifier = Modifier.pop(t, 3.7f, 0.8f).clip(CircleShape).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = u(5f), vertical = u(2.2f)),
+                )
+            }
         }
     }
 }
@@ -272,30 +286,11 @@ internal fun TimeScene(r: Recap, t: Float, clock: Float, glow: Glow) {
                 val hours = (minutes / 60L).toInt()
                 val equal = if (days >= 1) pluralStringResource(R.plurals.recap_time_days, days, days) else pluralStringResource(R.plurals.recap_time_hours, hours, hours)
                 Kinetic(equal, t, 3.7f, Lead.copy(fontSize = usp(5.2f)), color = StoryMuted)
-                // The kick: the time told in your own #1 song.
-                val song = r.topSongs.firstOrNull()
-                val row = RecapStoryPlan.timesInARow(r)
-                if (song != null && row != null) {
-                    Spacer(Modifier.height(u(5f)))
-                    Row(
-                        Modifier
-                            .pop(t, 4.9f, 0.8f, 0.75f)
-                            .clip(RoundedCornerShape(u(5f)))
-                            .background(Color.White.copy(alpha = 0.13f))
-                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(u(5f)))
-                            .padding(u(3f)),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Vinyl(song.cover, song.title, u(14f), angle = clock * 140f)
-                        Spacer(Modifier.width(u(3.5f)))
-                        Text(stringResource(R.string.recap_time_row, song.title, formatCount(row)), style = Big.copy(fontSize = usp(4.6f)), color = StoryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
                 Spacer(Modifier.height(u(6f)))
                 Row(horizontalArrangement = Arrangement.spacedBy(u(2.5f))) {
-                    Chip(formatCount(r.songs.toLong()), pluralStringResource(R.plurals.recap_songs, r.songs), Modifier.pop(t, 6.4f, 0.7f))
-                    Chip(formatCount(r.artists.toLong()), pluralStringResource(R.plurals.recap_artists, r.artists), Modifier.pop(t, 6.65f, 0.7f))
-                    Chip(formatCount(r.plays.toLong()), pluralStringResource(R.plurals.recap_plays, r.plays), Modifier.pop(t, 6.9f, 0.7f))
+                    Chip(formatCount(r.songs.toLong()), pluralStringResource(R.plurals.recap_songs, r.songs), Modifier.pop(t, 4.9f, 0.7f))
+                    Chip(formatCount(r.artists.toLong()), pluralStringResource(R.plurals.recap_artists, r.artists), Modifier.pop(t, 5.15f, 0.7f))
+                    Chip(formatCount(r.plays.toLong()), pluralStringResource(R.plurals.recap_plays, r.plays), Modifier.pop(t, 5.4f, 0.7f))
                 }
             }
         }
@@ -502,12 +497,22 @@ internal fun RhythmScene(r: Recap, t: Float, clock: Float) {
                             drawLine(Color.White.copy(alpha = if (long) 0.7f else 0.32f), Offset(c.x + cos(a) * inner, c.y + sin(a) * inner), Offset(c.x + cos(a) * radius, c.y + sin(a) * radius), strokeWidth = (if (long) 2.5f else 1.5f).dp.toPx())
                         }
                         // The trail from midnight to the hour, and the light on it.
+                        // A sweep gradient starts at 3 o'clock: turned a quarter back, it starts at
+                        // midnight and brightens all the way to the hour (no seam halfway).
                         val end = (now / 24f) * 360f
-                        drawArc(
-                            Brush.sweepGradient(listOf(Color.White.copy(alpha = 0f), Color.White.copy(alpha = 0.9f)), c),
-                            -90f, end, false, Offset(c.x - radius * 1.12f, c.y - radius * 1.12f), Size(radius * 2.24f, radius * 2.24f),
-                            style = Stroke(4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
-                        )
+                        if (end > 0.5f) {
+                            rotate(-90f, c) {
+                                drawArc(
+                                    Brush.sweepGradient(
+                                        0f to Color.White.copy(alpha = 0.05f),
+                                        (end / 360f).coerceIn(0.01f, 1f) to Color.White.copy(alpha = 0.9f),
+                                        center = c,
+                                    ),
+                                    0f, end, false, Offset(c.x - radius * 1.12f, c.y - radius * 1.12f), Size(radius * 2.24f, radius * 2.24f),
+                                    style = Stroke(4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                                )
+                            }
+                        }
                         val a = (now / 24f) * 2 * PI.toFloat() - PI.toFloat() / 2
                         val dot = Offset(c.x + cos(a) * radius * 1.12f, c.y + sin(a) * radius * 1.12f)
                         drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.7f), Color.Transparent), dot, 34.dp.toPx()), 34.dp.toPx(), dot)
@@ -552,21 +557,34 @@ internal fun GenreScene(r: Recap, t: Float, clock: Float) {
     val genre = r.topGenre ?: return
     val outline = Huge.copy(fontSize = usp(17f), drawStyle = Stroke(width = 2.5f) as DrawStyle)
     Box(Modifier.fillMaxSize()) {
-        // Rows of the genre sliding behind, in turns.
-        Column(Modifier.fillMaxSize().padding(vertical = 80.dp), verticalArrangement = Arrangement.SpaceEvenly) {
-            repeat(6) { row ->
-                val dir = if (row % 2 == 0) -1f else 1f
-                Text(
-                    List(6) { genre.uppercase(Locale.getDefault()) }.joinToString("  ·  "),
-                    style = outline,
-                    color = Color.White.copy(alpha = 0.12f),
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.graphicsLayer {
-                        translationX = dir * ((clock * 60.dp.toPx()) % (size.width / 3f)) - size.width / 6f
-                        alpha = easeOut(phase(t, 0.1f + row * 0.08f, 0.8f))
-                    },
-                )
+        // Rows of the genre sliding behind, in turns, without end: each row is the same piece
+        // ("GENRE  ·  ") over and over, wider than the screen, and it wraps after exactly one piece,
+        // so it never jumps or shows a cut edge.
+        val piece = genre.uppercase(Locale.getDefault()) + "  ·  "
+        val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+        val pieceWidth = remember(piece, outline) {
+            val one = measurer.measure(piece, outline, softWrap = false, maxLines = 1).size.width
+            (measurer.measure(piece + piece, outline, softWrap = false, maxLines = 1).size.width - one).toFloat().coerceAtLeast(1f)
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val widthPx = constraints.maxWidth.toFloat()
+            val copies = (widthPx / pieceWidth).toInt() + 3
+            Column(Modifier.fillMaxSize().padding(vertical = 80.dp), verticalArrangement = Arrangement.SpaceEvenly) {
+                repeat(6) { row ->
+                    val left = row % 2 == 0
+                    Text(
+                        piece.repeat(copies),
+                        style = outline,
+                        color = Color.White.copy(alpha = 0.12f),
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).graphicsLayer {
+                            val d = (clock * 60.dp.toPx() + row * pieceWidth / 3f) % pieceWidth
+                            translationX = if (left) -d else d - pieceWidth
+                            alpha = easeOut(phase(t, 0.1f + row * 0.08f, 0.8f))
+                        },
+                    )
+                }
             }
         }
         Stage {

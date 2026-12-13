@@ -87,8 +87,6 @@
         <item quantity="one">and it came back %d more time</item>
         <item quantity="other">and it came back %d more times</item>
     </plurals>
-    <string name="recap_first_never">and never played again 👀</string>
-    <string name="recap_time_row">You could play “%1$s” %2$s times in a row</string>
     <string name="recap_marathon_label">Your biggest day</string>
     <string name="recap_marathon_unit">of music in a single day</string>
     <string name="recap_marathon_work">More than a full work day</string>

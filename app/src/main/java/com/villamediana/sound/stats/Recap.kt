@@ -59,6 +59,8 @@ data class Recap(
     val topDayHours: List<Long> = emptyList(),
     /** Covers of the year's most played songs (the opening's wall), most played first. */
     val covers: List<RecapCover> = emptyList(),
+    /** The top artist's most played songs (up to two), most played first: their chapter's music. */
+    val artistSongs: List<RecapSong> = emptyList(),
 ) {
     val empty: Boolean get() = listenedMs <= 0L
 }
@@ -271,6 +273,12 @@ object Recaps {
             .sortedWith(compareByDescending<ArtistAcc> { it.listened }.thenByDescending { it.plays })
             .take(TOP)
             .map { RecapArtist(it.name, it.cover, it.plays, it.listened) }
+        val crowned = topArtists.firstOrNull()?.let { artistKey(it.name) }
+        val artistSongs = if (crowned == null) emptyList() else byPlays.asSequence()
+            .filter { artistKey(creditedArtist(it.value.artist)) == crowned }
+            .take(2)
+            .map { (key, a) -> song(key, a) }
+            .toList()
 
         return Recap(
             year = year,
@@ -293,6 +301,7 @@ object Recaps {
             topDayMs = topDay?.value ?: 0L,
             topDayHours = topDay?.let { dayHours[it.key]?.toList() } ?: emptyList(),
             covers = covers,
+            artistSongs = artistSongs,
         )
     }
 

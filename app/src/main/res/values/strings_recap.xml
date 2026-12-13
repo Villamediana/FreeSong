@@ -87,8 +87,6 @@
         <item quantity="one">e ela voltou mais %d vez</item>
         <item quantity="other">e ela voltou mais %d vezes</item>
     </plurals>
-    <string name="recap_first_never">e nunca mais tocou 👀</string>
-    <string name="recap_time_row">Dava pra ouvir “%1$s” %2$s vezes seguidas</string>
     <string name="recap_marathon_label">Seu dia mais intenso</string>
     <string name="recap_marathon_unit">de música num dia só</string>
     <string name="recap_marathon_work">Mais que um expediente inteiro de trabalho</string>

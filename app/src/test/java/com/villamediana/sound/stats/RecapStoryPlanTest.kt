@@ -50,14 +50,31 @@ class RecapStoryPlanTest {
     fun theNumberOneWaitsForItsOwnChapter() {
         val chapters = RecapStoryPlan.chapters(full)
         val song = chapters.indexOf(RecapChapter.SONG)
-        assertEquals(1, RecapStoryPlan.soundtrack(full, chapters, 0))
-        assertEquals(1, RecapStoryPlan.soundtrack(full, chapters, song - 1))
-        assertEquals(0, RecapStoryPlan.soundtrack(full, chapters, song))
-        assertEquals(0, RecapStoryPlan.soundtrack(full, chapters, chapters.lastIndex))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, 0))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, song - 1))
+        assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, song))
+        assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, chapters.lastIndex))
         // One song: it plays from the start. None: silence.
         val one = full.copy(topSongs = listOf(song(1)))
-        assertEquals(0, RecapStoryPlan.soundtrack(one, RecapStoryPlan.chapters(one), 0))
+        assertEquals(song(1), RecapStoryPlan.soundtrack(one, RecapStoryPlan.chapters(one), 0))
         assertNull(RecapStoryPlan.soundtrack(full.copy(topSongs = emptyList()), chapters, 0))
+    }
+
+    @Test
+    fun theTopArtistsChapterPlaysTheirSongThenTheNumberOneTakesOver() {
+        val chapters = RecapStoryPlan.chapters(full)
+        val artist = chapters.indexOf(RecapChapter.ARTIST)
+        val crown = chapters.indexOf(RecapChapter.SONG)
+        val theirs = RecapSong("a1", "Their Song", "Artist 1", null, plays = 7, listenedMs = 1_000)
+        val r = full.copy(artistSongs = listOf(theirs))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(r, chapters, artist - 1))
+        assertEquals(theirs, RecapStoryPlan.soundtrack(r, chapters, artist))
+        assertEquals(theirs, RecapStoryPlan.soundtrack(r, chapters, crown - 1))
+        assertEquals(song(1), RecapStoryPlan.soundtrack(r, chapters, crown))
+        // Their most played is the #1: it waits, their next one plays instead.
+        val next = theirs.copy(key = "a2")
+        assertEquals(next, RecapStoryPlan.soundtrack(full.copy(artistSongs = listOf(song(1), next)), chapters, artist))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full.copy(artistSongs = listOf(song(1))), chapters, artist))
     }
 
     @Test

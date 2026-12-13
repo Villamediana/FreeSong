@@ -259,7 +259,9 @@ class HomeScreensSmokeTest {
             repeat(3) { lib.recordOnlinePlay(online, 180_000, 190_000, "RADIO") }
         }
         // Outside January the Início has no way in (the retrospective is once a year).
-        val year = java.time.LocalDate.now().year
+        // The music year the plays above fall in (from December 10th they already count for the next one).
+        val now = System.currentTimeMillis()
+        val year = java.time.LocalDate.now().year.let { if (now in com.villamediana.sound.stats.Recaps.span(it)) it else it + 1 }
         // The story: it opens on the year, and tapping the right side walks to the poster at the end,
         // with the song and the artist of the year.
         val story = com.villamediana.sound.ui.recap.StoryState()

@@ -34,19 +34,6 @@ object RecapStoryPlan {
     /** A work day: the day of the most listening beat it ("mais que um expediente"). */
     const val WORK_DAY_MS = 8L * 60 * 60 * 1000
 
-    /**
-     * How many times in a row the year's #1 song fits in all the time listened: the song's own
-     * length (library or online), else the average listen of it. Null without a #1 or a sane length.
-     */
-    fun timesInARow(r: Recap): Long? {
-        val song = r.topSongs.firstOrNull() ?: return null
-        val length = song.track?.durationMs?.takeIf { it > 0 }
-            ?: song.remote?.durationMs?.takeIf { it > 0 }
-            ?: (song.listenedMs / song.plays.coerceAtLeast(1))
-        if (length < 60_000L) return null
-        return (r.listenedMs / length).takeIf { it >= 2 }
-    }
-
     fun chapters(r: Recap): List<RecapChapter> = buildList {
         add(RecapChapter.INTRO)
         if (r.firstSong != null) add(RecapChapter.FIRST)
@@ -63,14 +50,19 @@ object RecapStoryPlan {
     }
 
     /**
-     * Which of the year's top songs plays behind the story at chapter [index]: the #1 is kept for its
-     * own chapter (the #2 plays until then). Null with no songs.
+     * The song behind the story at chapter [index], changing as it goes: the #2 opens, the top
+     * artist's chapter brings their most played song (never the #1, kept for its own chapter), and
+     * the #1 plays from its chapter to the end. Null with no songs.
      */
-    fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int): Int? {
-        if (r.topSongs.isEmpty()) return null
-        if (r.topSongs.size == 1) return 0
+    fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int): RecapSong? {
+        val top = r.topSongs
+        if (top.isEmpty()) return null
+        if (top.size == 1) return top[0]
         val crown = chapters.indexOf(RecapChapter.SONG)
-        return if (crown in 0..index) 0 else 1
+        if (crown in 0..index) return top[0]
+        val artist = chapters.indexOf(RecapChapter.ARTIST)
+        if (artist in 0..index) r.artistSongs.firstOrNull { it.key != top[0].key }?.let { return it }
+        return top[1]
     }
 
     fun partOfDay(hour: Int): PartOfDay = when (hour) {
