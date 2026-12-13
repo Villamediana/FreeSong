@@ -83,4 +83,18 @@
     <string name="recap_share_failed">No se pudo crear el video ahora</string>
     <string name="recap_film_recording">Grabando el video…</string>
     <string name="recap_film_cancel">Cancelar</string>
+    <plurals name="recap_first_again">
+        <item quantity="one">y volvió %d vez más</item>
+        <item quantity="other">y volvió %d veces más</item>
+    </plurals>
+    <string name="recap_first_never">y nunca más sonó 👀</string>
+    <string name="recap_time_row">Te alcanzaba para escuchar “%1$s” %2$s veces seguidas</string>
+    <string name="recap_marathon_label">Tu día más intenso</string>
+    <string name="recap_marathon_unit">de música en un solo día</string>
+    <string name="recap_marathon_work">Más que una jornada entera de trabajo</string>
+    <string name="recap_marathon_other">El día en que la música no paró</string>
+    <string name="recap_repeat_tease">Hubo un día en que una canción no salió del repeat…</string>
+    <string name="recap_repeat_label">Modo repeat</string>
+    <string name="recap_repeat_times">veces en un solo día</string>
+    <string name="recap_repeat_day">el %1$s</string>
 </resources>

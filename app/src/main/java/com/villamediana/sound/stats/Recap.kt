@@ -24,6 +24,9 @@ data class RecapSong(
     val remote: RemoteTrack? = null,
 )
 
+/** A cover on the opening's wall: [seed] draws the placeholder when there is no picture. */
+data class RecapCover(val cover: String?, val seed: String)
+
 data class RecapArtist(val name: String, val cover: String?, val plays: Int, val listenedMs: Long)
 
 data class Recap(
@@ -50,6 +53,16 @@ data class Recap(
     /** The first song of the year (the first one not skipped) and when it played. */
     val firstSong: RecapSong? = null,
     val firstAt: Long? = null,
+    /** The day with the most listening, how much, and that day hour by hour (24 values). */
+    val topDay: LocalDate? = null,
+    val topDayMs: Long = 0,
+    val topDayHours: List<Long> = emptyList(),
+    /** The song played the most times in a single day ([repeatTimes], not skipped) and that day. */
+    val repeatSong: RecapSong? = null,
+    val repeatTimes: Int = 0,
+    val repeatDay: LocalDate? = null,
+    /** Covers of the year's most played songs (the opening's wall), most played first. */
+    val covers: List<RecapCover> = emptyList(),
 ) {
     val empty: Boolean get() = listenedMs <= 0L
 }
@@ -62,6 +75,9 @@ data class Recap(
  */
 object Recaps {
     const val TOP = 5
+
+    /** How many covers the opening's wall gets. */
+    const val WALL = 30
 
     /** The day the retrospective arrives, every December. */
     const val OPENS_ON_DECEMBER = 10
@@ -149,16 +165,25 @@ object Recaps {
         val genres = HashMap<String, Int>()
         val months = LongArray(12)
         val heardOn = HashSet<LocalDate>()
+        val perDay = HashMap<LocalDate, Long>()
+        val dayHours = HashMap<LocalDate, LongArray>()
+        val repeats = HashMap<Pair<LocalDate, String>, Int>()
         var first: Pair<Long, String>? = null
         var total = 0L
         var plays = 0
 
-        fun moment(at: Long, listened: Long) {
+        fun moment(at: Long, listened: Long, key: String, skipped: Boolean) {
             val t = Instant.ofEpochMilli(at).atZone(zone)
+            val day = t.toLocalDate()
             hours[t.hour] += listened
             days.merge(t.dayOfWeek, listened, Long::plus)
             months[t.monthValue - 1] += listened
-            if (listened > 0) heardOn += t.toLocalDate()
+            if (listened > 0) {
+                heardOn += day
+                perDay.merge(day, listened, Long::plus)
+                dayHours.getOrPut(day) { LongArray(24) }[t.hour] += listened
+            }
+            if (!skipped) repeats.merge(day to key, 1, Int::plus)
         }
 
         fun firstCandidate(at: Long, key: String, skipped: Boolean) {
@@ -177,7 +202,7 @@ object Recaps {
             acc.cover = t.coverPath ?: acc.cover
             acc.listened += e.listenedMs
             total += e.listenedMs
-            moment(e.playedAt, e.listenedMs)
+            moment(e.playedAt, e.listenedMs, key, e.skipped)
             firstCandidate(e.playedAt, key, e.skipped)
             if (!e.skipped) {
                 acc.plays++
@@ -205,7 +230,7 @@ object Recaps {
             if (acc.cover == null) acc.cover = p.thumbnailUrl
             acc.listened += p.listenedMs
             total += p.listenedMs
-            moment(p.playedAt, p.listenedMs)
+            moment(p.playedAt, p.listenedMs, p.videoId, p.skipped)
             firstCandidate(p.playedAt, p.videoId, p.skipped)
             if (!p.skipped) {
                 acc.plays++
@@ -228,11 +253,22 @@ object Recaps {
             }
         }
 
-        val ranked = songs.entries
+        val byPlays = songs.entries
             .filter { it.value.plays > 0 }
             .sortedWith(compareByDescending<Map.Entry<String, Acc>> { it.value.plays }.thenByDescending { it.value.listened })
-            .take(TOP)
-            .map { (key, a) -> RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote) }
+        fun song(key: String, a: Acc) = RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote)
+        val ranked = byPlays.take(TOP).map { (key, a) -> song(key, a) }
+        // The same album cover once on the wall.
+        val covers = byPlays.asSequence()
+            .map { (_, a) -> RecapCover(a.cover, a.title) }
+            .distinctBy { it.cover ?: "seed:${it.seed}" }
+            .take(WALL)
+            .toList()
+        val topDay = perDay.entries.maxWithOrNull(compareBy<Map.Entry<LocalDate, Long>> { it.value }.thenByDescending { it.key })
+        // The most times one song played in a day; the earliest such day when tied.
+        val repeat = repeats.entries.maxWithOrNull(
+            compareBy<Map.Entry<Pair<LocalDate, String>, Int>> { it.value }.thenByDescending { it.key.first },
+        )
         // Artists show their time, so time ranks them; songs show how many times, so plays rank them.
         val topArtists = artists.values
             .filter { it.plays > 0 }
@@ -255,8 +291,15 @@ object Recaps {
             months = months.toList(),
             daysListened = heardOn.size,
             longestStreak = longestRun(heardOn),
-            firstSong = first?.let { (_, key) -> songs[key]?.let { a -> RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote) } },
+            firstSong = first?.let { (_, key) -> songs[key]?.let { a -> song(key, a) } },
             firstAt = first?.first,
+            topDay = topDay?.key,
+            topDayMs = topDay?.value ?: 0L,
+            topDayHours = topDay?.let { dayHours[it.key]?.toList() } ?: emptyList(),
+            repeatSong = repeat?.let { r -> songs[r.key.second]?.let { a -> song(r.key.second, a) } },
+            repeatTimes = repeat?.value ?: 0,
+            repeatDay = repeat?.key?.first,
+            covers = covers,
         )
     }
 

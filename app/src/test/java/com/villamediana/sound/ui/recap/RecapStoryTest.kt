@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.villamediana.sound.stats.Recap
 import com.villamediana.sound.stats.RecapArtist
 import com.villamediana.sound.stats.RecapChapter
+import com.villamediana.sound.stats.RecapCover
 import com.villamediana.sound.stats.RecapSong
 import com.villamediana.sound.stats.RecapStoryPlan
 import com.villamediana.sound.ui.theme.SoundTheme
@@ -96,6 +97,15 @@ class RecapStoryTest {
             longestStreak = 34,
             firstSong = songs[1],
             firstAt = LocalDateTime.of(2026, 1, 1, 8, 14).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            topDay = java.time.LocalDate.of(2026, 3, 14),
+            topDayMs = 9L * 3_600_000L + 32L * 60_000L,
+            // A Saturday from the morning into the night.
+            topDayHours = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 35, 50, 40, 25, 30, 45, 55, 60, 50, 40, 35, 30, 20, 10).map { it * 60_000L },
+            repeatSong = songs[2],
+            repeatTimes = 14,
+            repeatDay = java.time.LocalDate.of(2026, 8, 2),
+            covers = songs.map { RecapCover(it.cover, it.title) } +
+                listOf("Azul", "Sina", "Lanterna", "Flor", "Mar", "Sol", "Chão", "Vento", "Rio", "Lua", "Céu", "Areia").map { RecapCover(null, it) },
         )
     }
 
@@ -131,8 +141,10 @@ class RecapStoryTest {
         compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
         val expected = mapOf(
             RecapChapter.INTRO to "2",
-            RecapChapter.FIRST to "Trem-Bala",
-            RecapChapter.TIME to "48.211",
+            RecapChapter.FIRST to "voltou mais 170 vezes",
+            RecapChapter.TIME to "vezes seguidas",
+            RecapChapter.MARATHON to "14 de março",
+            RecapChapter.REPEAT to "vezes num dia só",
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",

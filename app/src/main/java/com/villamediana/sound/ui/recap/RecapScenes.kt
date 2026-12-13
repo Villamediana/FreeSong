@@ -104,11 +104,23 @@ private fun Caps(text: String, t: Float, start: Float, color: Color = StoryMuted
 @Composable
 internal fun IntroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture: Boolean = false) {
     Box(Modifier.fillMaxSize()) {
-        Ripples(clock, Color.White, strength = easeOut(phase(t, 0.4f, 1.6f)))
-        WaveLine(
-            clock, drawn = easeInOut(phase(t, 0.1f, 1.5f)), color = Color.White.copy(alpha = 0.55f),
-            modifier = Modifier.fillMaxWidth().height(u(30f)).align(Alignment.Center).graphicsLayer { alpha = 1f - 0.6f * phase(t, 1.6f, 1.2f) },
-        )
+        if (r.covers.size >= 3) {
+            // Your own year rushing in, then stepping back for the number.
+            CoverWall(r.covers, t, clock)
+            // The wall bright as it lands, then dimmed behind the number (and under the bar on top).
+            val dim = 0.25f + 0.75f * easeOut(phase(t, 0.8f, 1.3f))
+            Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = dim }
+                    .background(Brush.radialGradient(listOf(StoryInk.copy(alpha = 0.94f), StoryInk.copy(alpha = 0.82f), StoryInk.copy(alpha = 0.45f)))),
+            )
+            Box(Modifier.fillMaxWidth().height(140.dp).background(Brush.verticalGradient(listOf(StoryInk.copy(alpha = 0.85f), Color.Transparent))))
+        } else {
+            Ripples(clock, Color.White, strength = easeOut(phase(t, 0.4f, 1.6f)))
+            WaveLine(
+                clock, drawn = easeInOut(phase(t, 0.1f, 1.5f)), color = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth().height(u(30f)).align(Alignment.Center).graphicsLayer { alpha = 1f - 0.6f * phase(t, 1.6f, 1.2f) },
+            )
+        }
         Stage {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Caps(stringResource(R.string.recap_title), t, 0.5f)
@@ -145,6 +157,54 @@ internal fun IntroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture
     }
 }
 
+/**
+ * The year's covers as a tilted wall: tiles pop in one after another, the columns glide up and down
+ * against each other, forever.
+ */
+@Composable
+private fun CoverWall(covers: List<com.villamediana.sound.stats.RecapCover>, t: Float, clock: Float) {
+    val tile = u(27f)
+    val gap = u(2.6f)
+    val columns = 5
+    val rows = 9
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            rotationZ = -13f
+            val s = 1.45f - 0.12f * easeOut(phase(t, 0f, 2.2f))
+            scaleX = s
+            scaleY = s
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+            for (c in 0 until columns) {
+                val down = c % 2 == 0
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                    modifier = Modifier.graphicsLayer {
+                        val stride = (tile + gap).toPx()
+                        val drift = (clock * stride * (0.22f + 0.05f * c)) % stride
+                        translationY = if (down) drift - stride / 2f else stride / 2f - drift
+                    },
+                ) {
+                    for (row in 0 until rows) {
+                        val k = c * rows + row
+                        // Spread the most played around the middle, not all in the first column.
+                        val cover = covers[(row * columns + c * 2 + row) % covers.size]
+                        val distance = kotlin.math.abs(row - rows / 2) + kotlin.math.abs(c - columns / 2)
+                        Cover(
+                            cover.cover,
+                            Modifier.size(tile).pop(t, 0.05f + distance * 0.07f + (k % 3) * 0.03f, 0.7f, 0.3f),
+                            seed = cover.seed,
+                            shape = RoundedCornerShape(u(3f)),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- 2. the first song
 
 @Composable
@@ -161,10 +221,10 @@ internal fun FirstScene(r: Recap, t: Float, clock: Float) {
             Spacer(Modifier.height(u(2f)))
             Text(date, style = Big.copy(fontSize = usp(11f)), color = StoryText, textAlign = TextAlign.Center, modifier = Modifier.rise(t, 0.5f))
             Text(stringResource(R.string.recap_first_time, time), style = Lead.copy(fontSize = usp(5f)), color = StoryMuted, modifier = Modifier.rise(t, 0.8f))
-            Spacer(Modifier.height(u(7f)))
+            Spacer(Modifier.height(u(6f)))
             // The record arrives spinning and keeps turning.
             Vinyl(
-                song.cover, song.title, u(62f), angle = t * 95f,
+                song.cover, song.title, u(56f), angle = t * 95f,
                 modifier = Modifier.slide(t, 1.4f, 1.1f, 260.dp).graphicsLayer {
                     val p = phase(t, 1.4f, 1.1f)
                     rotationZ = (1f - easeOut(p)) * 40f
@@ -175,6 +235,14 @@ internal fun FirstScene(r: Recap, t: Float, clock: Float) {
             Spacer(Modifier.height(u(1.5f)))
             Text(song.title, style = Big.copy(fontSize = usp(8f)), color = StoryText, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, 2.6f))
             Text(song.artist, style = Lead.copy(fontSize = usp(4.6f)), color = StoryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, 2.8f))
+            Spacer(Modifier.height(u(5f)))
+            // How the story went on: it came back (or it never did).
+            val again = song.plays - 1
+            Text(
+                if (again > 0) pluralStringResource(R.plurals.recap_first_again, again, again) else stringResource(R.string.recap_first_never),
+                style = Big.copy(fontSize = usp(4.8f)), color = StoryText, textAlign = TextAlign.Center,
+                modifier = Modifier.pop(t, 3.7f, 0.8f).clip(CircleShape).background(Color.White.copy(alpha = 0.13f)).padding(horizontal = u(5f), vertical = u(2.2f)),
+            )
         }
     }
 }
@@ -204,11 +272,30 @@ internal fun TimeScene(r: Recap, t: Float, clock: Float, glow: Glow) {
                 val hours = (minutes / 60L).toInt()
                 val equal = if (days >= 1) pluralStringResource(R.plurals.recap_time_days, days, days) else pluralStringResource(R.plurals.recap_time_hours, hours, hours)
                 Kinetic(equal, t, 3.7f, Lead.copy(fontSize = usp(5.2f)), color = StoryMuted)
-                Spacer(Modifier.height(u(8f)))
+                // The kick: the time told in your own #1 song.
+                val song = r.topSongs.firstOrNull()
+                val row = RecapStoryPlan.timesInARow(r)
+                if (song != null && row != null) {
+                    Spacer(Modifier.height(u(5f)))
+                    Row(
+                        Modifier
+                            .pop(t, 4.9f, 0.8f, 0.75f)
+                            .clip(RoundedCornerShape(u(5f)))
+                            .background(Color.White.copy(alpha = 0.13f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(u(5f)))
+                            .padding(u(3f)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Vinyl(song.cover, song.title, u(14f), angle = clock * 140f)
+                        Spacer(Modifier.width(u(3.5f)))
+                        Text(stringResource(R.string.recap_time_row, song.title, formatCount(row)), style = Big.copy(fontSize = usp(4.6f)), color = StoryText, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Spacer(Modifier.height(u(6f)))
                 Row(horizontalArrangement = Arrangement.spacedBy(u(2.5f))) {
-                    Chip(formatCount(r.songs.toLong()), pluralStringResource(R.plurals.recap_songs, r.songs), Modifier.pop(t, 4.6f, 0.7f))
-                    Chip(formatCount(r.artists.toLong()), pluralStringResource(R.plurals.recap_artists, r.artists), Modifier.pop(t, 4.85f, 0.7f))
-                    Chip(formatCount(r.plays.toLong()), pluralStringResource(R.plurals.recap_plays, r.plays), Modifier.pop(t, 5.1f, 0.7f))
+                    Chip(formatCount(r.songs.toLong()), pluralStringResource(R.plurals.recap_songs, r.songs), Modifier.pop(t, 6.4f, 0.7f))
+                    Chip(formatCount(r.artists.toLong()), pluralStringResource(R.plurals.recap_artists, r.artists), Modifier.pop(t, 6.65f, 0.7f))
+                    Chip(formatCount(r.plays.toLong()), pluralStringResource(R.plurals.recap_plays, r.plays), Modifier.pop(t, 6.9f, 0.7f))
                 }
             }
         }
@@ -227,6 +314,170 @@ private fun Chip(value: String, label: String, modifier: Modifier = Modifier) {
     ) {
         Text(value, style = Big.copy(fontSize = usp(5.6f), fontFeatureSettings = "tnum"), color = StoryText, maxLines = 1)
         Text(label, style = Lead.copy(fontSize = usp(3.2f)), color = StoryMuted, maxLines = 1)
+    }
+}
+
+// ---------------------------------------------------------------- 3b. the biggest day
+
+@Composable
+internal fun MarathonScene(r: Recap, t: Float, clock: Float, glow: Glow) {
+    val day = r.topDay ?: return
+    val locale = Locale.getDefault()
+    val pattern = stringResource(R.string.recap_date_pattern)
+    val date = remember(day, pattern) { day.format(DateTimeFormatter.ofPattern(pattern, locale)) }
+    val weekday = remember(day) { day.dayOfWeek.getDisplayName(DateText.FULL, locale).replaceFirstChar { it.titlecase(locale) } }
+    val sweep = easeInOut(phase(t, 1.1f, 2.6f))
+    val shown = (r.topDayMs * easeOutExpo(phase(t, 1.1f, 2.6f))).toLong()
+    val hours = shown / 3_600_000L
+    val minutes = (shown % 3_600_000L) / 60_000L
+    Stage {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Caps(stringResource(R.string.recap_marathon_label), t, 0.2f)
+            Spacer(Modifier.height(u(2f)))
+            Text(date, style = Big.copy(fontSize = usp(11f)), color = StoryText, textAlign = TextAlign.Center, modifier = Modifier.rise(t, 0.4f))
+            Text(weekday, style = Lead.copy(fontSize = usp(4.8f)), color = StoryMuted, modifier = Modifier.rise(t, 0.6f))
+            Spacer(Modifier.height(u(5f)))
+            Box(Modifier.size(u(74f)).pop(t, 0.8f, 0.9f, 0.6f), contentAlignment = Alignment.Center) {
+                DayClock(r.topDayHours, sweep, glow, clock, Modifier.fillMaxSize())
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (hours > 0) {
+                        Text("$hours h", style = Huge.copy(fontSize = usp(16f), fontFeatureSettings = "tnum"), color = StoryText, maxLines = 1)
+                        Text("$minutes min", style = Big.copy(fontSize = usp(6.5f), fontFeatureSettings = "tnum"), color = StoryText.copy(alpha = 0.85f), maxLines = 1)
+                    } else {
+                        Text("$minutes min", style = Huge.copy(fontSize = usp(13f), fontFeatureSettings = "tnum"), color = StoryText, maxLines = 1)
+                    }
+                }
+            }
+            Text(stringResource(R.string.recap_marathon_unit), style = Lead.copy(fontSize = usp(5f)), color = StoryMuted, modifier = Modifier.rise(t, 1.6f))
+            Spacer(Modifier.height(u(5f)))
+            val punch = if (r.topDayMs >= RecapStoryPlan.WORK_DAY_MS) R.string.recap_marathon_work else R.string.recap_marathon_other
+            Kinetic(stringResource(punch), t, 4.0f, Big.copy(fontSize = usp(7f)))
+        }
+    }
+}
+
+/**
+ * The day on a clock face: 24 bars around the dial, as long as that hour's listening, appearing as
+ * the hand sweeps from midnight to midnight.
+ */
+@Composable
+private fun DayClock(hours: List<Long>, sweep: Float, glow: Glow, clock: Float, modifier: Modifier = Modifier) {
+    val most = (hours.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    Canvas(modifier) {
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val radius = size.minDimension / 2f
+        val inner = radius * 0.6f
+        val reach = radius * 0.38f
+        val stroke = radius * 0.075f
+        drawCircle(Color.White.copy(alpha = 0.08f), inner - stroke, c)
+        for (i in 0 until 24) {
+            val shown = clamp01(sweep * 24f - i)
+            val angle = Math.toRadians(i * 15.0 - 90.0 + 7.5)
+            val dir = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+            val start = c + dir * inner
+            // A faint mark for every hour; the heard ones grow out as the hand passes.
+            drawLine(Color.White.copy(alpha = 0.14f), start, c + dir * (inner + reach * 0.12f), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+            val value = hours.getOrElse(i) { 0L }
+            if (value <= 0L || shown <= 0f) continue
+            val len = reach * (0.18f + 0.82f * value / most.toFloat()) * easeOut(shown)
+            val hot = value == most
+            val pulse = if (hot && sweep >= 1f) 0.85f + 0.15f * sin(clock * 5f) else 1f
+            drawLine(
+                Brush.linearGradient(listOf(lerp(glow.a, Color.White, 0.25f), if (hot) Color.White else glow.b), start, c + dir * (inner + len)),
+                start, c + dir * (inner + len * pulse), stroke, androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+        }
+        if (sweep in 0.001f..0.999f) {
+            val angle = Math.toRadians(sweep * 360.0 - 90.0)
+            val dir = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+            drawLine(Color.White.copy(alpha = 0.9f), c + dir * (inner * 0.92f), c + dir * (radius * 0.99f), stroke * 0.5f, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 3c. one song on repeat
+
+@Composable
+internal fun RepeatScene(r: Recap, t: Float, clock: Float, glow: Glow) {
+    val song = r.repeatSong ?: return
+    val day = r.repeatDay ?: return
+    val locale = Locale.getDefault()
+    val pattern = stringResource(R.string.recap_date_pattern)
+    val date = remember(day, pattern) { day.format(DateTimeFormatter.ofPattern(pattern, locale)) }
+    val reveal = 2.9f
+    val tease = 1f - easeOut(phase(t, reveal - 0.5f, 0.5f))
+    Box(Modifier.fillMaxSize()) {
+        if (tease > 0f) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = tease }, contentAlignment = Alignment.Center) {
+                LoopRing(clock * 200f, glow.a.copy(alpha = 0.55f), Modifier.size(u(78f)))
+                Kinetic(stringResource(R.string.recap_repeat_tease), t, 0.3f, Big.copy(fontSize = usp(8.2f)), modifier = Modifier.padding(horizontal = u(9f)))
+            }
+        }
+        if (t >= reveal - 0.05f) {
+            // The count runs fast, a beat on every play.
+            val raw = r.repeatTimes * easeOut(phase(t, reveal + 0.5f, 2.2f))
+            val n = raw.toInt().coerceAtMost(r.repeatTimes)
+            val beat = if (n < r.repeatTimes) 1f + 0.14f * (1f - (raw - n)) else 1f
+            Stage {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Caps(stringResource(R.string.recap_repeat_label), t, reveal + 0.2f, StoryText.copy(alpha = 0.85f))
+                    Spacer(Modifier.height(u(4f)))
+                    Box(Modifier.size(u(62f)).pop(t, reveal, 0.9f, 0.5f), contentAlignment = Alignment.Center) {
+                        LoopRing(clock * 160f + t * 120f, Color.White.copy(alpha = 0.9f), Modifier.fillMaxSize())
+                        Cover(
+                            song.cover,
+                            Modifier.size(u(42f)).graphicsLayer { scaleX = beat; scaleY = beat }
+                                .drawBehind { drawCircle(Brush.radialGradient(listOf(glow.a.copy(alpha = 0.8f), Color.Transparent)), size.minDimension * 0.9f) },
+                            seed = song.title,
+                            shape = RoundedCornerShape(u(3.5f)),
+                        )
+                    }
+                    Spacer(Modifier.height(u(3f)))
+                    Text(
+                        "×$n",
+                        style = Huge.copy(fontSize = usp(24f), fontFeatureSettings = "tnum"),
+                        color = StoryText,
+                        maxLines = 1,
+                        modifier = Modifier.pop(t, reveal + 0.4f, 0.7f, 0.6f).graphicsLayer { scaleX = beat; scaleY = beat },
+                    )
+                    Text(stringResource(R.string.recap_repeat_times), style = Big.copy(fontSize = usp(5.6f)), color = StoryText, modifier = Modifier.rise(t, reveal + 0.6f))
+                    Spacer(Modifier.height(u(4f)))
+                    Text(song.title, style = Big.copy(fontSize = usp(7f)), color = StoryText, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, reveal + 0.9f))
+                    Text(song.artist, style = Lead.copy(fontSize = usp(4.4f)), color = StoryMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.rise(t, reveal + 1.05f))
+                    Spacer(Modifier.height(u(1.5f)))
+                    Text(stringResource(R.string.recap_repeat_day, date), style = Lead.copy(fontSize = usp(4f)), color = StoryMuted, modifier = Modifier.rise(t, reveal + 1.2f))
+                }
+            }
+        }
+        Flash(t, reveal)
+    }
+}
+
+/** The repeat sign: two arrows chasing each other around a circle, turned [angle] degrees. */
+@Composable
+private fun LoopRing(angle: Float, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.graphicsLayer { rotationZ = angle }) {
+        val stroke = size.minDimension * 0.035f
+        val r = size.minDimension / 2f - stroke * 2f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        for (k in 0 until 2) {
+            val start = k * 180f + 12f
+            val sweep = 150f
+            drawArc(color, start, sweep, false, Offset(c.x - r, c.y - r), Size(r * 2, r * 2), style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+            // The arrowhead at the arc's end, pointing along the circle.
+            val end = Math.toRadians((start + sweep).toDouble())
+            val tip = c + Offset(cos(end).toFloat(), sin(end).toFloat()) * r
+            val along = Offset(-sin(end).toFloat(), cos(end).toFloat())
+            val out = Offset(cos(end).toFloat(), sin(end).toFloat())
+            val head = stroke * 3.2f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(tip.x + along.x * head, tip.y + along.y * head)
+                lineTo(tip.x + out.x * head * 0.8f, tip.y + out.y * head * 0.8f)
+                lineTo(tip.x - out.x * head * 0.8f, tip.y - out.y * head * 0.8f)
+                close()
+            }
+            drawPath(path, color)
+        }
     }
 }
 

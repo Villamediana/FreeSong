@@ -50,6 +50,37 @@ class RecapTest {
         assertEquals(true, Recaps.worthTelling(fiveHours + 60_000))
     }
 
+    @Test fun theBiggestDayAndTheSongOnRepeat() {
+        val online = buildList {
+            // March 14th: 5 plays of A and 1 of B; it is the biggest day.
+            repeat(5) { add(online("a", "A", "X", at(2026, 3, 14, 10 + it), ms = 200_000)) }
+            add(online("b", "B", "Y", at(2026, 3, 14, 20), ms = 400_000))
+            // June 1st: B six times, short ones: fewer minutes, more repeats.
+            repeat(6) { add(online("b", "B", "Y", at(2026, 6, 1, 9), ms = 60_000)) }
+            // Skips don't count as repeats.
+            repeat(9) { add(online("c", "C", "Z", at(2026, 7, 1, 9), ms = 5_000, skipped = true)) }
+        }
+        val r = Recaps.build(2026, emptyList(), emptyMap(), online, zone)
+        assertEquals(java.time.LocalDate.of(2026, 3, 14), r.topDay)
+        assertEquals(1_400_000L, r.topDayMs)
+        assertEquals(24, r.topDayHours.size)
+        assertEquals(400_000L, r.topDayHours[20])
+        assertEquals("B", r.repeatSong?.title)
+        assertEquals(6, r.repeatTimes)
+        assertEquals(java.time.LocalDate.of(2026, 6, 1), r.repeatDay)
+        // The wall: most played first, one cover each.
+        assertEquals(listOf("https://i/b", "https://i/a"), r.covers.map { it.cover })
+    }
+
+    @Test fun theYearInYourOwnNumberOneSong() {
+        val songs = listOf(RecapSong("v", "Oceano", "Djavan", null, plays = 10, listenedMs = 2_400_000))
+        // 4 minutes a play on average; 400 minutes in the year → 100 times in a row.
+        assertEquals(100L, RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = songs)))
+        // Songs under a minute (or nothing heard) don't make the comparison.
+        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = listOf(songs[0].copy(listenedMs = 300_000)))))
+        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000)))
+    }
+
     @Test fun onlyTheYearCounts() {
         val online = listOf(
             online("a", "A", "X", at(2025, 12, 31, 23)),
