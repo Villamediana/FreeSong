@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTouchInput
 import com.villamediana.sound.stats.Recap
 import com.villamediana.sound.stats.RecapArtist
 import com.villamediana.sound.stats.RecapChapter
+import com.villamediana.sound.stats.RecapCover
 import com.villamediana.sound.stats.RecapSong
 import com.villamediana.sound.stats.RecapStoryPlan
 import com.villamediana.sound.ui.theme.SoundTheme
@@ -96,6 +97,12 @@ class RecapStoryTest {
             longestStreak = 34,
             firstSong = songs[1],
             firstAt = LocalDateTime.of(2026, 1, 1, 8, 14).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+            topDay = java.time.LocalDate.of(2026, 3, 14),
+            topDayMs = 9L * 3_600_000L + 32L * 60_000L,
+            // A Saturday from the morning into the night.
+            topDayHours = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 35, 50, 40, 25, 30, 45, 55, 60, 50, 40, 35, 30, 20, 10).map { it * 60_000L },
+            covers = songs.map { RecapCover(it.cover, it.title) } +
+                listOf("Azul", "Sina", "Lanterna", "Flor", "Mar", "Sol", "Chão", "Vento", "Rio", "Lua", "Céu", "Areia").map { RecapCover(null, it) },
         )
     }
 
@@ -131,8 +138,9 @@ class RecapStoryTest {
         compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
         val expected = mapOf(
             RecapChapter.INTRO to "2",
-            RecapChapter.FIRST to "Trem-Bala",
-            RecapChapter.TIME to "48.211",
+            RecapChapter.FIRST to "voltou mais 170 vezes",
+            RecapChapter.TIME to "vezes seguidas",
+            RecapChapter.MARATHON to "14 de março",
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",
@@ -174,6 +182,26 @@ class RecapStoryTest {
         compose.onAllNodesWithText("Fechar", substring = false).fetchSemanticsNodes() // the X has its description
         compose.onRoot().performTouchInput { click(Offset(width * 0.85f, height * 0.5f)) }
         compose.runOnIdle { assertEquals(1, state.index); assertEquals(false, closed) }
+    }
+
+    @Test
+    fun theHomeCardIsAliveAndOpensTheStory() {
+        var opened = false
+        val covers = listOf("Oceano", "Trem-Bala", "Velha Infância", "Partilhar", "Garota de Ipanema", "Azul").map { RecapCover(null, it) }
+        // Its light and covers never stop: the clock is driven by hand.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { SoundTheme { RecapEntry(RecapTeaser(2026, 48_211L * 60_000L, covers), onClick = { opened = true }) } }
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(true, exists("Sua retrospectiva chegou"))
+        assertEquals(true, exists("2026"))
+        assertEquals(true, exists("Ver agora"))
+        if (shots) {
+            File(System.getProperty("user.dir"), "build/sound-shots").mkdirs()
+            save(File(System.getProperty("user.dir"), "build/sound-shots"), "recap-entry.png")
+        }
+        compose.onAllNodesWithText("Ver agora")[0].performClick()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(true, opened)
     }
 
     @Test

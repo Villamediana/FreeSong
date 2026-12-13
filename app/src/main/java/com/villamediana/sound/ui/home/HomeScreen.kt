@@ -239,7 +239,7 @@ private fun HomeFeed(
     intro: Boolean,
     extra: LazyListScope.() -> Unit = {},
     /** January: last year's retrospective (year, time listened). */
-    recap: Pair<Int, Long>? = null,
+    recap: com.villamediana.sound.ui.recap.RecapTeaser? = null,
 ) {
     val embedded = LocalHomeEmbedded.current
     val top = if (embedded) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -286,13 +286,12 @@ private fun HomeFeed(
         }
 
         // December 10th to January 1st: the year in music, once more than 5 hours were heard.
-        if (recap != null && com.villamediana.sound.stats.Recaps.worthTelling(recap.second)) {
+        if (recap != null && com.villamediana.sound.stats.Recaps.worthTelling(recap.listenedMs)) {
             val idx = order++
             item(key = "recap", contentType = "recap") {
                 com.villamediana.sound.ui.recap.RecapEntry(
-                    year = recap.first,
-                    listenedMs = recap.second,
-                    onClick = { nav.openRecap(recap.first) },
+                    teaser = recap,
+                    onClick = { nav.openRecap(recap.year) },
                     modifier = Modifier.animateItem().staggerIn(idx, intro).padding(top = 12.dp),
                 )
             }

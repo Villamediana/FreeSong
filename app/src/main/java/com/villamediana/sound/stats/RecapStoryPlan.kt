@@ -8,7 +8,8 @@ package com.villamediana.sound.stats
 enum class RecapChapter(val seconds: Float) {
     INTRO(6.5f),
     FIRST(8f),
-    TIME(8.5f),
+    TIME(9.5f),
+    MARATHON(8.5f),
     MONTHS(8.5f),
     RHYTHM(9f),
     GENRE(6.5f),
@@ -27,10 +28,30 @@ enum class RecapChapter(val seconds: Float) {
 enum class PartOfDay { DAWN, MORNING, AFTERNOON, NIGHT }
 
 object RecapStoryPlan {
+    /** A day only makes a chapter with at least an hour of music in it. */
+    const val MARATHON_MIN_MS = 60L * 60 * 1000
+
+    /** A work day: the day of the most listening beat it ("mais que um expediente"). */
+    const val WORK_DAY_MS = 8L * 60 * 60 * 1000
+
+    /**
+     * How many times in a row the year's #1 song fits in all the time listened: the song's own
+     * length (library or online), else the average listen of it. Null without a #1 or a sane length.
+     */
+    fun timesInARow(r: Recap): Long? {
+        val song = r.topSongs.firstOrNull() ?: return null
+        val length = song.track?.durationMs?.takeIf { it > 0 }
+            ?: song.remote?.durationMs?.takeIf { it > 0 }
+            ?: (song.listenedMs / song.plays.coerceAtLeast(1))
+        if (length < 60_000L) return null
+        return (r.listenedMs / length).takeIf { it >= 2 }
+    }
+
     fun chapters(r: Recap): List<RecapChapter> = buildList {
         add(RecapChapter.INTRO)
         if (r.firstSong != null) add(RecapChapter.FIRST)
         add(RecapChapter.TIME)
+        if (r.topDay != null && r.topDayMs >= MARATHON_MIN_MS) add(RecapChapter.MARATHON)
         if (r.months.count { it > 0 } >= 2) add(RecapChapter.MONTHS)
         if (r.favoriteHour != null) add(RecapChapter.RHYTHM)
         if (r.topGenre != null) add(RecapChapter.GENRE)

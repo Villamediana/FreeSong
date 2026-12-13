@@ -24,6 +24,9 @@ data class RecapSong(
     val remote: RemoteTrack? = null,
 )
 
+/** A cover on the opening's wall: [seed] draws the placeholder when there is no picture. */
+data class RecapCover(val cover: String?, val seed: String)
+
 data class RecapArtist(val name: String, val cover: String?, val plays: Int, val listenedMs: Long)
 
 data class Recap(
@@ -41,7 +44,7 @@ data class Recap(
     /** 0–23, the hour with the most listening. */
     val favoriteHour: Int? = null,
     val favoriteDay: DayOfWeek? = null,
-    /** Listening per month, January first (12 values). */
+    /** Listening per month, January first (12 values; December holds the music year's two ends). */
     val months: List<Long> = List(12) { 0L },
     /** Days with any listening. */
     val daysListened: Int = 0,
@@ -50,18 +53,29 @@ data class Recap(
     /** The first song of the year (the first one not skipped) and when it played. */
     val firstSong: RecapSong? = null,
     val firstAt: Long? = null,
+    /** The day with the most listening, how much, and that day hour by hour (24 values). */
+    val topDay: LocalDate? = null,
+    val topDayMs: Long = 0,
+    val topDayHours: List<Long> = emptyList(),
+    /** Covers of the year's most played songs (the opening's wall), most played first. */
+    val covers: List<RecapCover> = emptyList(),
 ) {
     val empty: Boolean get() = listenedMs <= 0L
 }
 
 /**
  * Your year in music, once a year and the same days for everyone: from December 10th through
- * January 1st (gone on the 2nd), the year that is ending. Library listens (play_events) and online
- * ones (online_plays) together; a song heard online and later downloaded counts as one (same
- * YouTube id).
+ * January 1st (gone on the 2nd). The music year closes when it arrives: [year]'s retrospective
+ * counts from December 10th of the year before up to December 9th, and what plays from the 10th on
+ * already counts for the next one (so it stays the same all the time it is shown). Library listens
+ * (play_events) and online ones (online_plays) together; a song heard online and later downloaded
+ * counts as one (same YouTube id).
  */
 object Recaps {
     const val TOP = 5
+
+    /** How many covers the opening's wall gets. */
+    const val WALL = 30
 
     /** The day the retrospective arrives, every December. */
     const val OPENS_ON_DECEMBER = 10
@@ -85,10 +99,13 @@ object Recaps {
     /** Enough of the year was heard for its retrospective (more than [MIN_LISTENED_MS]). */
     fun worthTelling(listenedMs: Long): Boolean = listenedMs > MIN_LISTENED_MS
 
-    /** [year]'s span in local time: Jan 1st (inclusive) to the next Jan 1st (exclusive). */
+    /**
+     * [year]'s music year in local time: December 10th of the year before (inclusive) to December
+     * 10th of [year] (exclusive), the day its retrospective arrives.
+     */
     fun span(year: Int, zone: ZoneId = ZoneId.systemDefault()): LongRange {
-        val start = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = LocalDate.of(year - 1, 12, OPENS_ON_DECEMBER).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = LocalDate.of(year, 12, OPENS_ON_DECEMBER).atStartOfDay(zone).toInstant().toEpochMilli()
         return start until end
     }
 
@@ -149,16 +166,24 @@ object Recaps {
         val genres = HashMap<String, Int>()
         val months = LongArray(12)
         val heardOn = HashSet<LocalDate>()
+        val perDay = HashMap<LocalDate, Long>()
+        val dayHours = HashMap<LocalDate, LongArray>()
+
         var first: Pair<Long, String>? = null
         var total = 0L
         var plays = 0
 
         fun moment(at: Long, listened: Long) {
             val t = Instant.ofEpochMilli(at).atZone(zone)
+            val day = t.toLocalDate()
             hours[t.hour] += listened
             days.merge(t.dayOfWeek, listened, Long::plus)
             months[t.monthValue - 1] += listened
-            if (listened > 0) heardOn += t.toLocalDate()
+            if (listened > 0) {
+                heardOn += day
+                perDay.merge(day, listened, Long::plus)
+                dayHours.getOrPut(day) { LongArray(24) }[t.hour] += listened
+            }
         }
 
         fun firstCandidate(at: Long, key: String, skipped: Boolean) {
@@ -228,11 +253,18 @@ object Recaps {
             }
         }
 
-        val ranked = songs.entries
+        val byPlays = songs.entries
             .filter { it.value.plays > 0 }
             .sortedWith(compareByDescending<Map.Entry<String, Acc>> { it.value.plays }.thenByDescending { it.value.listened })
-            .take(TOP)
-            .map { (key, a) -> RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote) }
+        fun song(key: String, a: Acc) = RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote)
+        val ranked = byPlays.take(TOP).map { (key, a) -> song(key, a) }
+        // The same album cover once on the wall.
+        val covers = byPlays.asSequence()
+            .map { (_, a) -> RecapCover(a.cover, a.title) }
+            .distinctBy { it.cover ?: "seed:${it.seed}" }
+            .take(WALL)
+            .toList()
+        val topDay = perDay.entries.maxWithOrNull(compareBy<Map.Entry<LocalDate, Long>> { it.value }.thenByDescending { it.key })
         // Artists show their time, so time ranks them; songs show how many times, so plays rank them.
         val topArtists = artists.values
             .filter { it.plays > 0 }
@@ -255,8 +287,12 @@ object Recaps {
             months = months.toList(),
             daysListened = heardOn.size,
             longestStreak = longestRun(heardOn),
-            firstSong = first?.let { (_, key) -> songs[key]?.let { a -> RecapSong(key, a.title, a.artist, a.cover, a.plays, a.listened, a.track, a.remote) } },
+            firstSong = first?.let { (_, key) -> songs[key]?.let { a -> song(key, a) } },
             firstAt = first?.first,
+            topDay = topDay?.key,
+            topDayMs = topDay?.value ?: 0L,
+            topDayHours = topDay?.let { dayHours[it.key]?.toList() } ?: emptyList(),
+            covers = covers,
         )
     }
 

@@ -24,6 +24,8 @@ class RecapStoryPlanTest {
         longestStreak = 9,
         firstSong = song(4),
         firstAt = 1L,
+        topDay = java.time.LocalDate.of(2026, 5, 2),
+        topDayMs = 2 * 3_600_000L,
     )
 
     @Test
@@ -33,11 +35,13 @@ class RecapStoryPlanTest {
 
     @Test
     fun aChapterWithNothingToTellIsLeftOut() {
-        val thin = full.copy(topGenre = null, favoriteHour = null, firstSong = null, months = List(12) { if (it == 2) 5L else 0L }, topSongs = listOf(song(1)), topArtists = listOf(artist(1)))
+        val thin = full.copy(topGenre = null, favoriteHour = null, firstSong = null, months = List(12) { if (it == 2) 5L else 0L }, topSongs = listOf(song(1)), topArtists = listOf(artist(1)), topDay = null)
         assertEquals(
             listOf(RecapChapter.INTRO, RecapChapter.TIME, RecapChapter.ARTIST, RecapChapter.SONG, RecapChapter.OUTRO),
             RecapStoryPlan.chapters(thin),
         )
+        // A day under an hour tells nothing yet.
+        assertEquals(false, RecapChapter.MARATHON in RecapStoryPlan.chapters(full.copy(topDayMs = 59 * 60_000L)))
         // Only the last screen waits; the others move on by themselves.
         assertEquals(listOf(RecapChapter.OUTRO), RecapChapter.entries.filter { !it.advances })
     }

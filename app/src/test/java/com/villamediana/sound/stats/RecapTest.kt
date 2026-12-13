@@ -40,7 +40,7 @@ class RecapTest {
         val sp = ZoneId.of("America/Sao_Paulo")
         assertEquals(null, Recaps.yearShown(at(2026, 12, 10, 2), sp)) // 23:00 on the 9th in São Paulo
         assertEquals(2026, Recaps.yearShown(at(2026, 12, 10, 3), sp)) // midnight of the 10th
-        assertEquals(at(2026, 1, 1, 0) until at(2027, 1, 1, 0), Recaps.span(2026, zone))
+        assertEquals(at(2025, 12, 10, 0) until at(2026, 12, 10, 0), Recaps.span(2026, zone))
     }
 
     @Test fun onlyMoreThanFiveHoursMakeAStory() {
@@ -50,13 +50,58 @@ class RecapTest {
         assertEquals(true, Recaps.worthTelling(fiveHours + 60_000))
     }
 
-    @Test fun onlyTheYearCounts() {
+    @Test fun theBiggestDay() {
+        val online = buildList {
+            // March 14th: 5 plays of A and 1 of B; it is the biggest day.
+            repeat(5) { add(online("a", "A", "X", at(2026, 3, 14, 10 + it), ms = 200_000)) }
+            add(online("b", "B", "Y", at(2026, 3, 14, 20), ms = 400_000))
+            // June 1st: B six times, short ones: more plays, fewer minutes.
+            repeat(6) { add(online("b", "B", "Y", at(2026, 6, 1, 9), ms = 60_000)) }
+        }
+        val r = Recaps.build(2026, emptyList(), emptyMap(), online, zone)
+        assertEquals(java.time.LocalDate.of(2026, 3, 14), r.topDay)
+        assertEquals(1_400_000L, r.topDayMs)
+        assertEquals(24, r.topDayHours.size)
+        assertEquals(400_000L, r.topDayHours[20])
+        // The wall: most played first, one cover each.
+        assertEquals(listOf("https://i/b", "https://i/a"), r.covers.map { it.cover })
+    }
+
+    @Test fun theYearInYourOwnNumberOneSong() {
+        val songs = listOf(RecapSong("v", "Oceano", "Djavan", null, plays = 10, listenedMs = 2_400_000))
+        // 4 minutes a play on average; 400 minutes in the year → 100 times in a row.
+        assertEquals(100L, RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = songs)))
+        // Songs under a minute (or nothing heard) don't make the comparison.
+        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000, topSongs = listOf(songs[0].copy(listenedMs = 300_000)))))
+        assertNull(RecapStoryPlan.timesInARow(Recap(2026, listenedMs = 24_000_000)))
+    }
+
+    @Test fun theHomeCardCountsTheYearAndRanksItsCovers() {
+        val span = Recaps.span(2026, zone)
         val online = listOf(
-            online("a", "A", "X", at(2025, 12, 31, 23)),
-            online("b", "B", "Y", at(2026, 6, 1, 12)),
-            online("c", "C", "Z", at(2027, 1, 2, 10)),
+            online("a", "A", "X", at(2026, 3, 1, 10)),
+            online("b", "B", "Y", at(2026, 3, 1, 11)),
+            online("b", "B", "Y", at(2026, 3, 2, 11)),
+            online("c", "C", "Z", at(2026, 3, 2, 12), skipped = true),
+            online("old", "Old", "Z", at(2025, 12, 9, 12)),
         )
-        assertEquals(listOf("B"), Recaps.build(2026, emptyList(), emptyMap(), online, zone).topSongs.map { it.title })
+        val t = com.villamediana.sound.ui.recap.RecapTeaser.of(2026, span, emptyList(), online, emptyMap())
+        assertEquals(4 * 180_000L, t.listenedMs)
+        assertEquals(listOf("https://i/b", "https://i/a"), t.covers.map { it.cover })
+    }
+
+    @Test fun theMusicYearRunsFromDecemberTenthToDecemberTenth() {
+        val online = listOf(
+            online("a", "A", "X", at(2025, 12, 9, 23)),
+            // Heard after the 2025 retrospective arrived: it counts for 2026.
+            online("b", "B", "Y", at(2025, 12, 10, 0)),
+            online("c", "C", "Z", at(2026, 6, 1, 12)),
+            online("d", "D", "W", at(2026, 12, 9, 23)),
+            // From the 10th on, the 2027 one.
+            online("e", "E", "V", at(2026, 12, 10, 0)),
+        )
+        assertEquals(setOf("B", "C", "D"), Recaps.build(2026, emptyList(), emptyMap(), online, zone).topSongs.map { it.title }.toSet())
+        assertEquals(listOf("E"), Recaps.build(2027, emptyList(), emptyMap(), online, zone).topSongs.map { it.title })
     }
 
     @Test fun libraryAndOnlineListensAddUpAndTheSameSongCountsOnce() {
@@ -116,7 +161,7 @@ class RecapTest {
         val online = listOf(
             online("trem", "Trem-Bala", "Ana Vilela", at(2026, 1, 1, 9)),
             online("trem", "Trem-Bala", "Ana Vilela", at(2026, 7, 12, 8)),
-            online("trem", "Trem-Bala", "Ana Vilela", at(2025, 12, 31, 23)), // last year
+            online("trem", "Trem-Bala", "Ana Vilela", at(2025, 12, 9, 23)), // before the music year opened
         )
         val r = Recaps.build(2026, events, mapOf(1L to lib), online, zone)
         assertEquals("Trem-Bala", r.firstSong!!.title)
