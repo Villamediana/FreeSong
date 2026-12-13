@@ -87,10 +87,6 @@
         <item quantity="one">y volvió %d vez más</item>
         <item quantity="other">y volvió %d veces más</item>
     </plurals>
-    <string name="recap_marathon_label">Tu día más intenso</string>
-    <string name="recap_marathon_unit">de música en un solo día</string>
-    <string name="recap_marathon_work">Más que una jornada entera de trabajo</string>
-    <string name="recap_marathon_other">El día en que la música no paró</string>
     <string name="recap_entry_kicker">Llegó tu resumen</string>
     <string name="recap_entry_cta">Ver ahora</string>
     <string name="recap_thanks">Gracias por estar\ncon nosotros en %1$d</string>

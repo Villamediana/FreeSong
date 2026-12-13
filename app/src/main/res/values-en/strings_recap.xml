@@ -87,10 +87,6 @@
         <item quantity="one">and it came back %d more time</item>
         <item quantity="other">and it came back %d more times</item>
     </plurals>
-    <string name="recap_marathon_label">Your biggest day</string>
-    <string name="recap_marathon_unit">of music in a single day</string>
-    <string name="recap_marathon_work">More than a full work day</string>
-    <string name="recap_marathon_other">The day the music never stopped</string>
     <string name="recap_entry_kicker">Your recap is here</string>
     <string name="recap_entry_cta">Watch now</string>
     <string name="recap_thanks">Thanks for being\nwith us in %1$d</string>

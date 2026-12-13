@@ -66,6 +66,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.villamediana.sound.stats.RecapChapter
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class RecapViewModel(val year: Int) : ViewModel() {
     private companion object {
@@ -78,6 +81,12 @@ class RecapViewModel(val year: Int) : ViewModel() {
 
         /** The story's first song rises slowly with the opening. */
         const val OPEN_FADE_MS = 2_500L
+
+        /** The song of the year comes in fast at its reveal (after the silence of the tease). */
+        const val REVEAL_FADE_MS = 450L
+
+        /** It is asked for a little before the reveal: a stream takes a moment to start. */
+        const val REVEAL_LEAD_MS = 350L
 
         /** Leaving the story: its song fades out before what was on comes back. */
         const val LEAVE_FADE_MS = 600L
@@ -138,6 +147,12 @@ class RecapViewModel(val year: Int) : ViewModel() {
 
     override fun onCleared() = leave()
 
+    /** The moving backdrop the full player uses: here, the song of the year's clip. */
+    internal val canvas: com.villamediana.sound.playback.video.PlayerCanvas get() = graph.canvas
+
+    /** Clips are on in the settings (the same switch as the full player's). Read only when asked: tests build this view model without a sound. */
+    val videoOn: kotlinx.coroutines.flow.Flow<Boolean> get() = graph.settings.settings.map { it.playerVideo }.distinctUntilChanged()
+
     /** A jam is on: the story stays silent (the queue is everyone's). */
     val canSound: Boolean get() = !graph.player.shared
 
@@ -145,8 +160,10 @@ class RecapViewModel(val year: Int) : ViewModel() {
      * The year's songs behind the story: [song] ([RecapStoryPlan.soundtrack]), then the top songs.
      * A change of song is soft: the one playing fades out, the next fades in (from where it was left,
      * when it comes back). Sound off pauses what the story put on; on again picks it back up.
+     * [revealInMs] > 0: the song of the year: silence until its reveal, then it bursts in, from
+     * [fromMs] ([RecapStoryPlan.crownStartMs]).
      */
-    fun soundtrack(r: Recap, song: com.villamediana.sound.stats.RecapSong?, on: Boolean, title: String) {
+    fun soundtrack(r: Recap, song: com.villamediana.sound.stats.RecapSong?, on: Boolean, title: String, revealInMs: Long = 0L, fromMs: Long = 0L) {
         val player = graph.player
         if (player.shared) return
         if (!on) {
@@ -172,12 +189,21 @@ class RecapViewModel(val year: Int) : ViewModel() {
         val opening = leaving == null
         switching?.cancel()
         switching = viewModelScope.launch {
+            var waited = 0L
             if (now.isPlaying) {
                 if (leaving != null && now.source?.id == SOURCE) leftAt[leaving] = player.positionNowMs()
                 player.fadeOut(SWITCH_FADE_MS)
                 kotlinx.coroutines.delay(SWITCH_FADE_MS)
+                waited = SWITCH_FADE_MS
             }
-            player.playFaded(songs, 0, PlaySource(PlaySource.Type.SONGS, title, SOURCE), leftAt[song.key] ?: 0L, if (opening) OPEN_FADE_MS else FADE_IN_MS)
+            val reveal = revealInMs > 0L && leftAt[song.key] == null
+            if (reveal) {
+                // The tease is silent: the song of the year waits for its moment.
+                if (now.isPlaying) player.pauseHere()
+                kotlinx.coroutines.delay((revealInMs - waited - REVEAL_LEAD_MS).coerceAtLeast(0L))
+            }
+            val from = leftAt[song.key] ?: if (reveal) fromMs else 0L
+            player.playFaded(songs, 0, PlaySource(PlaySource.Type.SONGS, title, SOURCE), from, if (reveal) REVEAL_FADE_MS else if (opening) OPEN_FADE_MS else FADE_IN_MS)
         }
     }
 }
@@ -207,13 +233,25 @@ fun RecapScreen(year: Int, soundtrack: Boolean = true, auto: Boolean = true, sto
         Box(Modifier.fillMaxSize().background(StoryInk))
         return
     }
+    var clip: androidx.media3.common.Player? = null
     if (soundtrack && !r.empty) {
         val chapters = remember(r) { RecapStoryPlan.chapters(r) }
         val song = RecapStoryPlan.soundtrack(r, chapters, story.index)
-        LaunchedEffect(song, soundOn) { vm.soundtrack(r, song, soundOn, title) }
+        val crown = chapters.getOrNull(story.index) == RecapChapter.SONG
+        LaunchedEffect(song, soundOn) {
+            if (crown && song != null) {
+                vm.soundtrack(r, song, soundOn, title, (RecapStoryPlan.REVEAL_SECONDS * 1000).toLong(), RecapStoryPlan.crownStartMs(song))
+            } else {
+                vm.soundtrack(r, song, soundOn, title)
+            }
+        }
+        // The song of the year's clip behind its reveal (silent, a loop), when it has one.
+        val clipId = r.topSongs.firstOrNull()?.let { RecapStoryPlan.clipOf(it) }?.takeIf { crown && !story.shot }
+        clip = rememberRecapClip(vm, clipId)
     }
     RecapStory(
         recap = r,
+        clip = clip,
         onClose = nav::back,
         state = story,
         auto = auto,

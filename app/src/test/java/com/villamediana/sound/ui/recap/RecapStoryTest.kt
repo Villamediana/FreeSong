@@ -140,14 +140,13 @@ class RecapStoryTest {
             RecapChapter.INTRO to "2",
             RecapChapter.FIRST to "voltou mais 170 vezes",
             RecapChapter.TIME to "minutos de música",
-            RecapChapter.MARATHON to "14 de março",
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",
             RecapChapter.ARTIST to "Djavan",
             RecapChapter.ARTISTS to "Tribalistas",
-            RecapChapter.SONG to "Oceano",
             RecapChapter.SONGS to "Garota de Ipanema",
+            RecapChapter.SONG to "Oceano",
             RecapChapter.OUTRO to "Ver de novo",
         )
         chapters.forEachIndexed { i, c ->
@@ -158,6 +157,10 @@ class RecapStoryTest {
                 state.clock = 20f + i
             }
             waitFor(expected.getValue(c))
+            // The countdown keeps the song of the year a secret.
+            if (c == RecapChapter.SONGS) {
+                org.junit.Assert.assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText("Oceano", substring = true)).fetchSemanticsNodes().isEmpty())
+            }
             shot("recap-${i + 1}-${c.name.lowercase()}")
         }
     }

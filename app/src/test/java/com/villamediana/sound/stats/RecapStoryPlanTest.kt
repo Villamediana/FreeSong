@@ -40,8 +40,6 @@ class RecapStoryPlanTest {
             listOf(RecapChapter.INTRO, RecapChapter.TIME, RecapChapter.ARTIST, RecapChapter.SONG, RecapChapter.OUTRO),
             RecapStoryPlan.chapters(thin),
         )
-        // A day under an hour tells nothing yet.
-        assertEquals(false, RecapChapter.MARATHON in RecapStoryPlan.chapters(full.copy(topDayMs = 59 * 60_000L)))
         // Only the last screen waits; the others move on by themselves.
         assertEquals(listOf(RecapChapter.OUTRO), RecapChapter.entries.filter { !it.advances })
     }
@@ -60,6 +58,24 @@ class RecapStoryPlanTest {
         val one = full.copy(topSongs = listOf(song(1)))
         assertEquals(song(1), RecapStoryPlan.soundtrack(one, RecapStoryPlan.chapters(one), 0))
         assertNull(RecapStoryPlan.soundtrack(full.copy(topSongs = emptyList()), chapters, 0))
+    }
+
+    @Test
+    fun theCountdownComesBeforeTheSongOfTheYearWhichIsTheLastBeforeTheEnd() {
+        val chapters = RecapStoryPlan.chapters(full)
+        assertEquals(listOf(RecapChapter.SONGS, RecapChapter.SONG, RecapChapter.OUTRO), chapters.takeLast(3))
+        // The countdown still plays the artist's song: the #1 waits for its reveal.
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, chapters.indexOf(RecapChapter.SONGS)))
+    }
+
+    @Test
+    fun theSongOfTheYearStartsPastItsOpeningWhenItIsLongEnough() {
+        fun withLength(ms: Long?) = song(1).copy(remote = com.villamediana.sound.online.RemoteTrack("v1", "https://youtu.be/v1", "Song 1", "Artist 1", durationMs = ms))
+        assertEquals(RecapStoryPlan.CROWN_START_MS, RecapStoryPlan.crownStartMs(withLength(4 * 60_000L)))
+        assertEquals(0L, RecapStoryPlan.crownStartMs(withLength(90_000L)))
+        assertEquals(0L, RecapStoryPlan.crownStartMs(withLength(null)))
+        assertEquals("v1", RecapStoryPlan.clipOf(withLength(null)))
+        assertNull(RecapStoryPlan.clipOf(song(1)))
     }
 
     @Test

@@ -107,6 +107,7 @@ class StoryState(index: Int = 0, t: Float = 0f) {
 fun RecapStory(
     recap: Recap,
     onClose: () -> Unit,
+    clip: androidx.media3.common.Player? = null,
     modifier: Modifier = Modifier,
     state: StoryState = remember { StoryState() },
     auto: Boolean = true,
@@ -218,7 +219,7 @@ fun RecapStory(
                         val chapter = chapters[i]
                         // The chapter leaving stays as it ended (its clock no longer moves), and so does a picture.
                         val t = if (i == state.index && (!state.shot || state.filming)) state.t else finished(chapter)
-                        Scene(chapter, recap, t, state.clock, glow, forPicture = state.shot, onAgain = { state.go(0) }, onShare = share)
+                        Scene(chapter, recap, t, state.clock, glow, forPicture = state.shot, onAgain = { state.go(0) }, onShare = share, clip = clip.takeIf { !state.shot })
                     }
                 }
                 // The closing poster carries its own FreeSong mark.
@@ -396,18 +397,17 @@ private fun settled(chapters: List<RecapChapter>, state: StoryState): Boolean {
 private const val SETTLE_SECONDS = 4f
 
 @Composable
-private fun Scene(chapter: RecapChapter, r: Recap, t: Float, clock: Float, glow: Glow, forPicture: Boolean, onAgain: () -> Unit, onShare: () -> Unit) {
+private fun Scene(chapter: RecapChapter, r: Recap, t: Float, clock: Float, glow: Glow, forPicture: Boolean, onAgain: () -> Unit, onShare: () -> Unit, clip: androidx.media3.common.Player? = null) {
     when (chapter) {
         RecapChapter.INTRO -> IntroScene(r, t, clock, glow, forPicture)
         RecapChapter.FIRST -> FirstScene(r, t, clock)
         RecapChapter.TIME -> TimeScene(r, t, clock, glow)
-        RecapChapter.MARATHON -> MarathonScene(r, t, clock, glow)
         RecapChapter.MONTHS -> MonthsScene(r, t, clock, glow)
         RecapChapter.RHYTHM -> RhythmScene(r, t, clock)
         RecapChapter.GENRE -> GenreScene(r, t, clock)
         RecapChapter.ARTIST -> ArtistScene(r, t, clock, glow)
         RecapChapter.ARTISTS -> ArtistsScene(r, t)
-        RecapChapter.SONG -> SongScene(r, t, clock, glow)
+        RecapChapter.SONG -> SongScene(r, t, clock, glow, clip)
         RecapChapter.SONGS -> SongsScene(r, t, clock, glow)
         RecapChapter.OUTRO -> OutroScene(r, t, clock, glow, forPicture, onAgain, onShare)
     }
@@ -418,14 +418,13 @@ private fun glowFor(chapter: RecapChapter?, accent: Color, artist: Color, song: 
     null, RecapChapter.INTRO -> Glow(hueShift(accent, 0f), hueShift(accent, 45f), hueShift(accent, -55f, value = 0.6f))
     RecapChapter.FIRST -> Glow(first, hueShift(first, 50f), hueShift(accent, 0f, value = 0.6f))
     RecapChapter.TIME -> Glow(hueShift(accent, 200f), hueShift(accent, 150f), hueShift(accent, 0f, value = 0.6f))
-    RecapChapter.MARATHON -> Glow(hueShift(accent, -150f), hueShift(accent, -100f), hueShift(accent, 160f, value = 0.6f))
     RecapChapter.MONTHS -> Glow(hueShift(accent, 110f), hueShift(accent, 160f), hueShift(accent, 60f, value = 0.6f))
     RecapChapter.RHYTHM -> Glow(Color(0xFF2B3A8F), Color(0xFF5B2C8F), Color(0xFF14204F))
     RecapChapter.GENRE -> Glow(hueShift(accent, -70f), hueShift(accent, 25f), hueShift(accent, -130f, value = 0.6f))
     RecapChapter.ARTIST -> Glow(artist, hueShift(artist, 40f), hueShift(artist, -40f, value = 0.55f))
     RecapChapter.ARTISTS -> Glow(hueShift(artist, 20f, value = 0.65f), hueShift(accent, 0f), hueShift(artist, -60f, value = 0.55f))
     RecapChapter.SONG -> Glow(song, hueShift(song, -40f), hueShift(song, 50f, value = 0.55f))
-    RecapChapter.SONGS -> Glow(hueShift(song, 15f, value = 0.65f), hueShift(accent, 0f), hueShift(song, 90f, value = 0.55f))
+    RecapChapter.SONGS -> Glow(hueShift(accent, 140f), hueShift(accent, 90f), hueShift(accent, 200f, value = 0.55f))
     RecapChapter.OUTRO -> Glow(hueShift(accent, 0f), song, artist)
 }
 
