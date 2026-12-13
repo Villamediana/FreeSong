@@ -93,6 +93,4 @@
     <string name="recap_marathon_other">El día en que la música no paró</string>
     <string name="recap_entry_kicker">Llegó tu resumen</string>
     <string name="recap_entry_cta">Ver ahora</string>
-    <string name="recap_thanks">Gracias por estar con nosotros en %1$d 💛</string>
-    <string name="recap_thanks_next">Que %1$d venga con todavía más música.</string>
 </resources>

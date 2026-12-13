@@ -845,28 +845,11 @@ internal fun OutroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture
                     }
                 }
             }
-            Spacer(Modifier.height(u(6f)))
-            // A thank you, once the year is told.
-            Text(
-                stringResource(R.string.recap_thanks, r.year),
-                style = Big.copy(fontSize = usp(5.4f)),
-                color = StoryText,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.rise(t, 1.5f),
-            )
-            Spacer(Modifier.height(u(1.2f)))
-            Text(
-                stringResource(R.string.recap_thanks_next, r.year + 1),
-                style = Lead.copy(fontSize = usp(4.2f)),
-                color = StoryMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.rise(t, 1.7f),
-            )
-            Spacer(Modifier.height(u(6f)))
+            Spacer(Modifier.height(u(8f)))
             // The buttons stay off the picture (it keeps their room: the card doesn't move).
             Row(
                 horizontalArrangement = Arrangement.spacedBy(u(3f)),
-                modifier = Modifier.rise(t, 2.0f).graphicsLayer { alpha = if (forPicture) 0f else 1f },
+                modifier = Modifier.rise(t, 1.8f).graphicsLayer { alpha = if (forPicture) 0f else 1f },
             ) {
                 Text(
                     stringResource(R.string.recap_share_all),
