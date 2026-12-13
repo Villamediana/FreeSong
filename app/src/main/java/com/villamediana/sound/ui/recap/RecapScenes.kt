@@ -845,7 +845,16 @@ internal fun OutroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture
                     }
                 }
             }
-            Spacer(Modifier.height(u(8f)))
+            Spacer(Modifier.height(u(5f)))
+            // A wish for the next year, written by hand with a laser once the card has landed.
+            LaserText(
+                stringResource(R.string.recap_wish, r.year + 1),
+                progress = phase(t, 1.9f, 4.2f),
+                clock = clock,
+                size = u(9.5f),
+                modifier = Modifier.widthIn(max = 460.dp),
+            )
+            Spacer(Modifier.height(u(5f)))
             // The buttons stay off the picture (it keeps their room: the card doesn't move).
             Row(
                 horizontalArrangement = Arrangement.spacedBy(u(3f)),

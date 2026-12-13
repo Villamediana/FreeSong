@@ -93,4 +93,5 @@
     <string name="recap_marathon_other">Foi o dia em que a música não parou</string>
     <string name="recap_entry_kicker">Sua retrospectiva chegou</string>
     <string name="recap_entry_cta">Ver agora</string>
+    <string name="recap_wish">Que %1$d venha com\nainda mais música</string>
 </resources>
