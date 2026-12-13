@@ -48,22 +48,31 @@ internal object MoodQueue {
     }
 
     /**
-     * What comes next, re-made: the listener's songs exactly where they are, the picks ([upcoming]'s
-     * and the [fresh] ones) in the mood's order in the places the picks had, the rest at the end.
-     * The first [keep] songs (up to the furthest one the listener moved by hand) stay as they are.
+     * What comes next, re-made: the first [keep] songs (up to the furthest place the listener's hand
+     * reached: a song taken out, moved or put in) stay exactly as they are; after them the listener's
+     * songs stay where they are and the app's picks take the mood's order in the places picks had.
+     * The [fresh] songs never come in between: only at the very end, in the mood's order.
      */
     fun <T> remake(upcoming: List<Entry<T>>, fresh: List<Entry<T>>, lean: MoodLean, keep: Int = 0): List<Entry<T>> {
         val head = upcoming.take(keep.coerceIn(0, upcoming.size))
         val rest = upcoming.drop(head.size)
-        val picks = lean.arrange(rest.filter { it.pick } + fresh) { it.track }.iterator()
+        val picks = lean.arrange(rest.filter { it.pick }) { it.track }.iterator()
         val out = ArrayList<Entry<T>>(upcoming.size + fresh.size)
         out += head
         for (e in rest) {
             if (!e.pick) out += e else if (picks.hasNext()) out += picks.next()
         }
         picks.forEachRemaining { out += it }
+        out += lean.arrange(fresh) { it.track }
         return out
     }
+
+    /**
+     * How many of [upcoming] stay exactly as they are: up to the furthest song pulled up by hand, and
+     * up to [handAt] (index in [upcoming] of the furthest place the listener's edits reached; -1: none).
+     */
+    fun <T> kept(upcoming: List<Entry<T>>, mood: QueueMood, handAt: Int): Int =
+        maxOf(pinned(upcoming, mood), if (handAt in upcoming.indices) handAt + 1 else 0)
 
     /** Where two lists stop being the same, or -1 when they are (by the identity of what they carry). */
     fun <T> firstChange(before: List<Entry<T>>, after: List<Entry<T>>): Int {
