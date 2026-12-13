@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -173,6 +174,66 @@ class RecapStoryTest {
         compose.onAllNodesWithText("Fechar", substring = false).fetchSemanticsNodes() // the X has its description
         compose.onRoot().performTouchInput { click(Offset(width * 0.85f, height * 0.5f)) }
         compose.runOnIdle { assertEquals(1, state.index); assertEquals(false, closed) }
+    }
+
+    @Test
+    fun aPictureShowsTheChapterFinishedWithTheStampAndWithoutTheBar() {
+        val r = recap()
+        val state = StoryState()
+        compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
+        compose.runOnIdle { state.t = 0.2f }
+        compose.waitForIdle()
+        assertEquals(true, compose.onAllNodesWithContentDescription("Compartilhar esta parte").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(false, exists("FreeSong"))
+        compose.runOnIdle { state.shot = true }
+        compose.waitForIdle()
+        // The stamp in, the bar (share, close) out; the story's own time untouched.
+        waitFor("FreeSong")
+        assertEquals(true, compose.onAllNodesWithContentDescription("Fechar").fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle { assertEquals(0.2f, state.t) }
+        // The last chapter: the poster without its buttons.
+        compose.runOnIdle { state.shot = false; state.go(RecapStoryPlan.chapters(r).lastIndex); state.t = 6f }
+        waitFor("Ver de novo")
+        compose.runOnIdle { state.shot = true }
+        compose.waitForIdle()
+        shot("recap-picture-outro")
+    }
+
+    @Test
+    fun shareHandsAPictureOfTheChapterToTheShareSheet() {
+        val r = recap()
+        val state = StoryState()
+        org.robolectric.shadows.ShadowLog.stream = System.out
+        compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
+        compose.runOnIdle { state.go(2); state.t = 7.9f }
+        waitFor("48.211")
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription("Compartilhar esta parte")[0].performClick()
+        compose.mainClock.advanceTimeByFrame()
+        // Robolectric draws the screen only when asked (a phone does it every frame).
+        compose.onRoot().captureToImage()
+        compose.mainClock.autoAdvance = true
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        var chooser: android.content.Intent? = null
+        try {
+            compose.waitUntil(10_000) {
+                chooser = chooser ?: org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+                chooser != null
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("no share sheet; toast: " + org.robolectric.shadows.ShadowToast.getTextOfLatestToast(), e)
+        }
+        compose.runOnIdle { assertEquals(false, state.shot); assertEquals(2, state.index) }
+        assertEquals(android.content.Intent.ACTION_CHOOSER, chooser!!.action)
+        @Suppress("DEPRECATION")
+        val send = chooser!!.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals("image/jpeg", send.type)
+        assertEquals("Minha retrospectiva 2026 no FreeSong 🎧", send.getStringExtra(android.content.Intent.EXTRA_TEXT))
+        val file = File(app.cacheDir, "share/freesong-retrospectiva-2026-3-time.jpg")
+        assertEquals(true, file.length() > 10_000)
+        val picture = android.graphics.BitmapFactory.decodeFile(file.path)
+        assertEquals(true, picture.width > 0 && picture.height > picture.width)
+        if (shots) file.copyTo(File(System.getProperty("user.dir"), "build/sound-shots/recap-share-time.jpg"), overwrite = true)
     }
 
     @Test

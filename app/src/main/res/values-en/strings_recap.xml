@@ -77,4 +77,10 @@
     <string name="recap_sound_on">Sound on</string>
     <string name="recap_sound_off">Sound off</string>
     <string name="recap_close">Close</string>
+    <string name="recap_share">Share this part</string>
+    <string name="recap_share_all">Share</string>
+    <string name="recap_share_text">My %1$d recap on FreeSong 🎧</string>
+    <string name="recap_share_failed">Couldn\'t make the video right now</string>
+    <string name="recap_film_recording">Recording the video…</string>
+    <string name="recap_film_cancel">Cancel</string>
 </resources>

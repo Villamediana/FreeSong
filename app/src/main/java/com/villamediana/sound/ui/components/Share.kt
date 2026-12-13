@@ -47,6 +47,29 @@ object Share {
         start(context, intent, context.getString(R.string.share_file))
     }
 
+    /**
+     * Sends a video or a picture ([file], under the cache's share/ folder) through the share sheet:
+     * Instagram shows its Stories there, WhatsApp its status and chats. [caption] goes along where
+     * the app takes text (WhatsApp, X); Stories ignore it.
+     */
+    fun media(context: Context, file: File, caption: String?) {
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val video = file.extension.equals("mp4", ignoreCase = true)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = when {
+                video -> "video/mp4"
+                file.extension.equals("png", ignoreCase = true) -> "image/png"
+                else -> "image/jpeg"
+            }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            caption?.let { putExtra(Intent.EXTRA_TEXT, it) }
+            // The preview in the share sheet, and the read grant for whoever is picked.
+            clipData = ClipData.newRawUri(file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        start(context, intent, context.getString(if (video) R.string.share_video else R.string.share_image))
+    }
+
     private fun text(context: Context, body: String, title: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

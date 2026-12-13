@@ -42,14 +42,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val downloads: StateFlow<DownloadSummary> =
         graph.downloads.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
 
-    /** The retrospective's year (all through January: last year) and how long it was listened; null otherwise. */
+    /** The retrospective's year (December 10th to January 1st) and how long it was listened; null otherwise. */
     val recap: StateFlow<Pair<Int, Long>?> = run {
         val year = com.villamediana.sound.stats.Recaps.yearShown(System.currentTimeMillis())
             ?: return@run kotlinx.coroutines.flow.MutableStateFlow<Pair<Int, Long>?>(null)
         val span = com.villamediana.sound.stats.Recaps.span(year)
         combine(library.playEventsSince(span.first), library.onlinePlaysSince(span.first)) { local, online ->
             val ms = local.filter { it.playedAt in span }.sumOf { it.listenedMs } + online.filter { it.playedAt in span }.sumOf { it.listenedMs }
-            year to ms
+            // The app left open into January 2nd: the retrospective is gone with the next listen.
+            if (com.villamediana.sound.stats.Recaps.yearShown(System.currentTimeMillis()) == year) year to ms else null
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
 

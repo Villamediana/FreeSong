@@ -23,6 +23,8 @@
     <string name="n_songs_none">No songs</string>
     <string name="share_song">Share song</string>
     <string name="share_file">Send audio file</string>
+    <string name="share_image">Share image</string>
+    <string name="share_video">Share video</string>
     <!-- The language YouTube Music answers in: the one the app shows. -->
     <string name="content_language">en</string>
 </resources>

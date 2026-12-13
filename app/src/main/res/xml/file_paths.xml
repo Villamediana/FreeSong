@@ -4,4 +4,6 @@
     <files-path name="music_internal" path="music/" />
     <!-- A nova versão baixada, entregue ao instalador do Android -->
     <cache-path name="update" path="update/" />
+    <!-- Imagens da retrospectiva entregues a outros apps (Stories, WhatsApp…) -->
+    <cache-path name="share" path="share/" />
 </paths>

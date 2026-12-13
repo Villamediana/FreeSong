@@ -77,4 +77,10 @@
     <string name="recap_sound_on">Activar el sonido</string>
     <string name="recap_sound_off">Silenciar</string>
     <string name="recap_close">Cerrar</string>
+    <string name="recap_share">Compartir esta parte</string>
+    <string name="recap_share_all">Compartir</string>
+    <string name="recap_share_text">Mi resumen %1$d en FreeSong 🎧</string>
+    <string name="recap_share_failed">No se pudo crear el video ahora</string>
+    <string name="recap_film_recording">Grabando el video…</string>
+    <string name="recap_film_cancel">Cancelar</string>
 </resources>
