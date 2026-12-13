@@ -70,3 +70,23 @@ fun PlaybackState.isFromLiked(): Boolean = source?.type == PlaySource.Type.LIKED
 fun PlaybackState.isFromMix(mix: com.villamediana.sound.smart.Mix): Boolean =
     current != null && source?.type == PlaySource.Type.MIX && source.id == mix.id && mix.tracks.any { PlayRequests.sameSong(current, it) }
 fun PlaybackState.isSmartLibrary(): Boolean = source?.type == PlaySource.Type.SMART_SHUFFLE
+
+/** How many covers glide on the "Suas músicas" card. */
+const val LIBRARY_COVERS = 12
+
+/**
+ * Covers for the "Suas músicas" card: the library songs played the most in [events] (skips don't
+ * count), one per cover, topped up with the rest of the library (newest first) when there are few.
+ */
+fun libraryCovers(events: List<PlayEvent>, tracks: List<Track>, limit: Int = LIBRARY_COVERS): List<com.villamediana.sound.stats.RecapCover> {
+    val plays = HashMap<Long, Int>()
+    for (e in events) if (!e.skipped) plays.merge(e.trackId, 1, Int::plus)
+    val withCover = tracks.filter { !it.coverPath.isNullOrBlank() }
+    val ranked = withCover.filter { (plays[it.id] ?: 0) > 0 }.sortedByDescending { plays[it.id] ?: 0 }
+    val rest = withCover.filter { (plays[it.id] ?: 0) == 0 }.sortedByDescending { it.id }
+    return (ranked + rest).asSequence()
+        .distinctBy { it.coverPath }
+        .take(limit)
+        .map { com.villamediana.sound.stats.RecapCover(it.coverPath, it.title) }
+        .toList()
+}

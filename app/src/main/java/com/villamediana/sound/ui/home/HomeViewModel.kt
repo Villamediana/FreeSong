@@ -57,6 +57,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     }
 
+    /** Covers of the songs played the most these last 90 days, for the "Suas músicas" card. */
+    val libraryCovers: StateFlow<List<com.villamediana.sound.stats.RecapCover>> =
+        combine(library.playEventsSince(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000), library.tracks) { events, tracks ->
+            libraryCovers(events, tracks)
+        }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** The staggered fade-in runs once per screen lifetime, not on every return to the tab. */
     var introPlayed: Boolean = false
 

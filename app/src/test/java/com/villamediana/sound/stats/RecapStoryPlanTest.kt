@@ -54,6 +54,11 @@ class RecapStoryPlanTest {
         assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, song - 1))
         assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, song))
         assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, chapters.lastIndex))
+        // The first song of the year in its own chapter, then the #2 again (the #1 is never spoiled).
+        val first = chapters.indexOf(RecapChapter.FIRST)
+        assertEquals(song(4), RecapStoryPlan.soundtrack(full, chapters, first))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, first + 1))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full.copy(firstSong = song(1)), chapters, first))
         // One song: it plays from the start. None: silence.
         val one = full.copy(topSongs = listOf(song(1)))
         assertEquals(song(1), RecapStoryPlan.soundtrack(one, RecapStoryPlan.chapters(one), 0))

@@ -1,5 +1,7 @@
 package com.villamediana.sound.ui.detail
 
+import androidx.compose.ui.draw.drawWithContent
+import com.villamediana.sound.ui.components.drawLights
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.role
@@ -200,6 +202,7 @@ internal fun CollectionScaffold(
                                     ),
                                 ),
                         )
+                        HeaderLights(header.wash, statusBar + TopBarHeight + 380.dp, Modifier.matchParentSize())
                         Column(Modifier.fillMaxWidth().padding(top = statusBar + TopBarHeight + 4.dp, bottom = 6.dp)) {
                             if (art != null) {
                                 Box(
@@ -310,12 +313,39 @@ internal fun rememberDetailSnackbar(): DetailSnackbar {
     }
 }
 
+/**
+ * Alive like the retrospective's card: lights in the cover's colors going slowly round behind the
+ * art, melting into the page further down (as strong as the theme's wash allows).
+ */
+@Composable
+internal fun HeaderLights(wash: Color, height: Dp, modifier: Modifier = Modifier) {
+    val clock = com.villamediana.sound.ui.components.rememberFrameSeconds()
+    val light = remember(wash) { com.villamediana.sound.ui.components.LightTrio.around(wash) }
+    val strength = 0.75f * SoundColors.palette.washAlpha
+    Box(
+        modifier
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+            .drawWithContent {
+                val h = minOf(size.height, height.toPx())
+                drawLights(clock.value, light, strength, periodSeconds = 22f, h = h)
+                // Fade out toward the bottom so the lights end softly in the page.
+                drawRect(
+                    Brush.verticalGradient(0f to Color.Black, 0.6f to Color.Black.copy(alpha = 0.7f), 1f to Color.Transparent, startY = 0f, endY = h),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            },
+    )
+}
+
 @Composable
 private fun HeaderTexts(header: HeaderSpec, onTitlePlaced: (LayoutCoordinates) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.Gutter), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             header.title,
-            style = headerTitleStyle(header.title),
+            // Big like the retrospective's "2026": the text melting into the cover's color.
+            style = headerTitleStyle(header.title).copy(
+                brush = Brush.verticalGradient(listOf(SoundColors.Text, lerp(SoundColors.Text, header.wash, 0.4f))),
+            ),
             color = SoundColors.Text,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,

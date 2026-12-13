@@ -81,6 +81,9 @@ internal fun Modifier.pop(t: Float, start: Float, dur: Float = 0.9f, from: Float
     scaleX = s
     scaleY = s
     alpha = easeOut(p * 1.8f)
+    // The fade goes on each drawing, not through a layer of the element's size: a layer would cut
+    // off what glows past its edge (the hour's light, the artist's halo) until the fade is over.
+    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
 }
 
 /** Slides in sideways from [start] ([fromRight]: from the right edge). */

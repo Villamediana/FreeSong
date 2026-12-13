@@ -1,5 +1,13 @@
 package com.villamediana.sound.ui.home
 
+import com.villamediana.sound.ui.components.livingLight
+import com.villamediana.sound.ui.components.glint
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import com.villamediana.sound.data.asTransientTrack
 import com.villamediana.sound.ui.nav.searchRevealOrigin
 import com.villamediana.sound.ui.nav.Chrome
@@ -103,6 +111,7 @@ fun HomeScreen() {
     val playback by vm.playback.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
     val recap by vm.recap.collectAsStateWithLifecycle()
+    val libraryCovers by vm.libraryCovers.collectAsStateWithLifecycle()
     val nav = navigator()
 
     // Staggered entrance only on the first load; items composed later (scrolling, returning) just appear.
@@ -181,6 +190,7 @@ fun HomeScreen() {
                     nav = nav,
                     intro = intro,
                     recap = recap,
+                    libraryCovers = libraryCovers,
                     extra = { discoverSections(discover, playback, playDiscover, discoverVm::edit, songMenu, openMix, playMix) },
                 )
             }
@@ -240,6 +250,8 @@ private fun HomeFeed(
     extra: LazyListScope.() -> Unit = {},
     /** January: last year's retrospective (year, time listened). */
     recap: com.villamediana.sound.ui.recap.RecapTeaser? = null,
+    /** Covers for the "Suas músicas" card when it comes alive. */
+    libraryCovers: List<com.villamediana.sound.stats.RecapCover> = emptyList(),
 ) {
     val embedded = LocalHomeEmbedded.current
     val top = if (embedded) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -275,18 +287,23 @@ private fun HomeFeed(
           }
         }
 
+        // While the retrospective's card is on, "Suas músicas" stays plain so it doesn't steal the
+        // show; the rest of the year it comes alive like it.
+        val recapOn = recap != null && com.villamediana.sound.stats.Recaps.worthTelling(recap.listenedMs)
         val heroIdx = order++
         item(key = "hero", contentType = "hero") {
             val smartActive = playback.hasMedia && playback.isSmartLibrary()
-            SmartShuffleHero(
-                playing = smartActive && (playback.isPlaying || playback.isBuffering),
-                onClick = { if (smartActive) vm.togglePlayPause() else vm.playSmartLibrary() },
-                modifier = Modifier.animateItem().staggerIn(heroIdx, intro),
-            )
+            val heroPlaying = smartActive && (playback.isPlaying || playback.isBuffering)
+            val heroClick = { if (smartActive) vm.togglePlayPause() else vm.playSmartLibrary() }
+            if (recapOn) {
+                SmartShuffleHero(playing = heroPlaying, onClick = heroClick, modifier = Modifier.animateItem().staggerIn(heroIdx, intro))
+            } else {
+                LivingShuffleHero(libraryCovers, playing = heroPlaying, onClick = heroClick, modifier = Modifier.animateItem().staggerIn(heroIdx, intro))
+            }
         }
 
         // December 10th to January 1st: the year in music, once more than 5 hours were heard.
-        if (recap != null && com.villamediana.sound.stats.Recaps.worthTelling(recap.listenedMs)) {
+        if (recap != null && recapOn) {
             val idx = order++
             item(key = "recap", contentType = "recap") {
                 com.villamediana.sound.ui.recap.RecapEntry(
@@ -366,6 +383,86 @@ private fun SmartShuffleHero(playing: Boolean, onClick: () -> Unit, modifier: Mo
                 container = SoundColors.Mint,
                 content = SoundColors.OnMint,
                 contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+            )
+        }
+    }
+}
+
+/**
+ * "Suas músicas" alive, a sister of the retrospective's card: the dark with the app's lights going
+ * round, the covers of what you play the most gliding by, the name big, a glint over the play (it
+ * breathes while the library is playing).
+ */
+@Composable
+private fun LivingShuffleHero(covers: List<com.villamediana.sound.stats.RecapCover>, playing: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val clock = com.villamediana.sound.ui.components.rememberFrameSeconds()
+    val mint = SoundColors.Mint
+    val accent = SoundColors.Accent
+    val light = remember(mint, accent) {
+        com.villamediana.sound.ui.components.LightTrio(
+            com.villamediana.sound.ui.components.LightTrio.turned(mint, 0f),
+            com.villamediana.sound.ui.components.LightTrio.turned(accent, 0f),
+            com.villamediana.sound.ui.components.LightTrio.turned(mint, -60f, value = 0.55f),
+        )
+    }
+    val breathe by androidx.compose.animation.core.rememberInfiniteTransition(label = "hero").animateFloat(
+        1f, 1.06f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "heroBreathe",
+    )
+    val ink = Color(0xFF07080C)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.Gutter)
+            .height(124.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(ink)
+            .livingLight(clock, light, strength = 0.8f, periodSeconds = 18f)
+            .pressable(onClick, pressed = 0.98f),
+    ) {
+        if (covers.isNotEmpty()) {
+            com.villamediana.sound.ui.components.CoverGlide(
+                covers, clock, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(160.dp),
+                tile = 58.dp, gap = 7.dp,
+            )
+        }
+        // The name stays readable over the covers.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.horizontalGradient(0f to ink.copy(alpha = 0.82f), 0.55f to ink.copy(alpha = 0.5f), 1f to ink.copy(alpha = 0.15f)),
+            ),
+        )
+        Row(
+            Modifier.fillMaxSize().padding(start = 22.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.home_smart_title),
+                style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = com.villamediana.sound.ui.theme.Outfit,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                    fontSize = 32.sp,
+                    lineHeight = 34.sp,
+                    letterSpacing = (-0.03).em,
+                    brush = Brush.verticalGradient(listOf(Color(0xFFF7F7FA), androidx.compose.ui.graphics.lerp(Color(0xFFF7F7FA), light.a, 0.5f))),
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(12.dp))
+            PlayPauseButton(
+                playing = playing,
+                onClick = onClick,
+                size = 56.dp,
+                container = SoundColors.Mint,
+                content = SoundColors.OnMint,
+                contentDescription = stringResource(if (playing) R.string.pause else R.string.play),
+                modifier = Modifier
+                    .graphicsLayer { val s = if (playing) breathe else 1f; scaleX = s; scaleY = s }
+                    .clip(CircleShape)
+                    .glint(clock, restSeconds = 3f, alpha = 0.6f),
             )
         }
     }
