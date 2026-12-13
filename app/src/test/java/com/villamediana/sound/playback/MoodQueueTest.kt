@@ -34,7 +34,8 @@ class MoodQueueTest {
         )
         val fresh = listOf(entry("new1", "Quiet", pick = true), entry("new2", "Someone", pick = true))
         val after = MoodQueue.remake(upcoming, fresh, lean)
-        assertEquals(listOf("up", "mine", "p3", "new1", "p1", "p4", "new2"), ids(after))
+        // New songs never in between: only after what was already there.
+        assertEquals(listOf("up", "mine", "p3", "p1", "p4", "new1", "new2"), ids(after))
         assertEquals(2, MoodQueue.firstChange(upcoming, after))
     }
 
@@ -100,8 +101,8 @@ class MoodQueueTest {
         val after = MoodQueue.remake(upcoming, listOf(entry("n", "Quiet", pick = true)), MoodLean(feeling), keep)
         // "a" and "b" stay, even "a" by the artist taken out: they come before what was moved.
         assertEquals(listOf("a", "b", "q"), ids(after).take(3))
-        // After it, the mood leads: the quiet ones first, the loud one last.
-        assertEquals(listOf("d", "n", "c"), ids(after).drop(3))
+        // After it, the mood leads: the quiet one first, the loud one last, the new one at the end.
+        assertEquals(listOf("d", "c", "n"), ids(after).drop(3))
         assertEquals(3, MoodQueue.firstChange(upcoming, after))
     }
 
@@ -110,6 +111,26 @@ class MoodQueueTest {
         val upcoming = listOf(entry("a", "Loud", pick = true), entry("b", "Other", pick = true))
         assertEquals(0, MoodQueue.pinned(upcoming, feeling))
         assertEquals(listOf("b", "a"), ids(MoodQueue.remake(upcoming, emptyList(), MoodLean(feeling))))
+    }
+
+    @Test fun aRadioEditedByHandStaysAsLeftUpToTheFurthestEdit() {
+        // A radio: every song a pick. The listener took a song out at the fourth place: the songs up to
+        // there (and the one now in its place) stay in the order left, even "a" by the artist taken out.
+        val feeling = QueueMood().removed(track("gone", "Loud"), pick = true, now = now)
+        val upcoming = listOf(
+            entry("a", "Loud", pick = true),
+            entry("b", "Other", pick = true),
+            entry("c", "Quiet", pick = true),
+            entry("d", "Loud", pick = true),
+            entry("e", "Quiet", pick = true),
+        )
+        val keep = MoodQueue.kept(upcoming, feeling, handAt = 3)
+        assertEquals(4, keep)
+        val after = MoodQueue.remake(upcoming, listOf(entry("n", "Quiet", pick = true)), MoodLean(feeling), keep)
+        assertEquals(listOf("a", "b", "c", "d", "e", "n"), ids(after))
+        assertEquals(5, MoodQueue.firstChange(upcoming, after))
+        // No edit reached: nothing kept but the songs pulled up.
+        assertEquals(0, MoodQueue.kept(upcoming, feeling, handAt = -1))
     }
 
     @Test fun inAListOfYoursNewSongsComeOnlyAfterItsEnd() {

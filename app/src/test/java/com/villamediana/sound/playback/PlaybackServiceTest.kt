@@ -634,18 +634,19 @@ class PlaybackServiceTest {
         assertEquals(listOf(mine[0], quiet[1], mine[1]), before.take(3))
         assertTrue("nothing moves by itself while the queue is being edited", before.containsAll(listOf(loud[2], loud[3])))
 
-        // The queue's sheet closes: the picks follow.
+        // The queue's sheet closes: up to the furthest place the edits reached, the queue stays exactly
+        // as left; only after it do the picks follow (the artist taken out twice leaves).
+        val reach = handMarkPos()
+        assertTrue(reach >= 2)
         send(SessionProtocol.QUEUE_SETTLED)
-        idleUntil { playOrderIds().none { it in loud } }
+        idle(500)
         val after = playOrderIds()
-        // The song playing, the one pulled up and the listener's own are exactly where they were.
-        assertEquals(listOf(mine[0], quiet[1], mine[1]), after.take(3))
+        assertEquals(before.take(reach + 1), after.take(reach + 1))
         assertEquals(mine[0], currentId())
-        // More of what was pulled up comes first among the picks; the artist taken out twice is gone.
-        assertEquals(setOf(quiet[0], quiet[2]), after.drop(3).take(2).toSet())
-        assertEquals(tracks.drop(2).map { it.id }.toSet(), after.drop(5).toSet())
-        // What sat under "sugestões" still does, and the song pulled up keeps its place whatever it was.
-        assertEquals(after.drop(3), suggestedIds().filter { it != quiet[1] })
+        assertTrue(after.drop(reach + 1).none { it in loud })
+        // Nothing new came into the middle: whatever is new sits after everything that was there.
+        val kept = after.filter { it in before }
+        assertEquals(kept, after.take(kept.size))
 
         // Settled again with nothing new: nothing changes.
         send(SessionProtocol.QUEUE_SETTLED)
@@ -723,17 +724,42 @@ class PlaybackServiceTest {
         playAs(list, PlaySource(PlaySource.Type.RADIO, "Rádio", "1234"))
         player.pause()
         idleUntil { suggestedIds().isNotEmpty() }
-        // One loud song taken out, a quiet one pulled up to the fourth place.
-        remove(loud[1])
+        // A quiet one pulled up to the fourth place, from far down: the edit reached that far.
         move(quiet[1], 3)
         val head = listOf(t[0], loud[0], t[1], quiet[1])
         assertEquals(head, playOrderIds().take(4))
+        val edited = playOrderIds()
         send(SessionProtocol.QUEUE_SETTLED)
-        idleUntil { playOrderIds().last() == loud[2] }
+        idle(500)
+        // Up to where it was taken from (the radio's last song), everything stays as the listener left it.
+        assertEquals(edited.take(list.size), playOrderIds().take(list.size))
+    }
+
+    @Test fun aRadioAdaptsOnlyAfterTheSongTheListenerMovedUpNearby() {
+        val loud = insertSongs("Loud", "Rock", 3).map { it.id }
+        val quiet = insertSongs("Quiet", "MPB", 2).map { it.id }
+        start()
+        val t = tracks.map { it.id }
+        val list = listOf(t[0], loud[0], t[1], quiet[1], loud[1], t[2], quiet[0], loud[2])
+        playAs(list, PlaySource(PlaySource.Type.RADIO, "Rádio", "1234"))
+        player.pause()
+        idleUntil { suggestedIds().isNotEmpty() }
+        // A quiet one pulled up one place, to the third: the edit reached only the fourth place.
+        move(quiet[1], 2)
+        val head = listOf(t[0], loud[0], quiet[1], t[1])
+        assertEquals(head, playOrderIds().take(4))
+        send(SessionProtocol.QUEUE_SETTLED)
+        idleUntil { playOrderIds()[4] == quiet[0] }
         // Up to the song moved by hand nothing changed — not even the loud song before it.
         assertEquals(head, playOrderIds().take(4))
         // After it the radio follows the mood: the quiet song first, the loud one last.
         assertEquals(quiet[0], playOrderIds()[4])
+    }
+
+    /** Play position (unshuffled) of the furthest song the listener's edits reached; -1: none. */
+    private fun handMarkPos(): Int {
+        val id = PlaybackService::class.java.getDeclaredField("handMark").apply { isAccessible = true }.get(service.get()) as String?
+        return (0 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).mediaId == id } ?: -1
     }
 
     @Test fun turningAutoplayOffTakesTheSuggestionsShowingAway() {

@@ -130,6 +130,12 @@ class PlaybackService : MediaLibraryService() {
     private var bridgeJob: Job? = null
     /** The songs of yours put in when the connection went ([bridgeOffline]), while they may still give way to the list. */
     private var bridge: OfflineBridge.Placed? = null
+
+    /**
+     * The furthest song of what comes next that the listener's hand reached (taken out next to it,
+     * moved, put in), by media id: up to it the queue stays exactly as they left it ([followMood]).
+     */
+    private var handMark: String? = null
     /** The connection was seen gone since the bridge went in: its coming back is news. */
     private var connectionLost = false
     private var network: android.net.ConnectivityManager.NetworkCallback? = null
@@ -547,6 +553,7 @@ class PlaybackService : MediaLibraryService() {
         smart = plan.smart
         // Another queue, another mood.
         mood = com.villamediana.sound.smart.QueueMood()
+        handMark = null
         moodAnswered = 0
         extendedAtCount = -1
         previewTriedAtCount = -1
@@ -591,8 +598,8 @@ class PlaybackService : MediaLibraryService() {
      * When the queue had already ended, the player moves on to the first added song: paused (Play
      * starts it), or carrying on when [keepPlaying] (autoplay's songs landing late).
      */
-    private fun insert(tracks: List<Track>, next: Boolean, keepPlaying: Boolean = false, suggested: Boolean = false) {
-        if (tracks.isEmpty()) return
+    private fun insert(tracks: List<Track>, next: Boolean, keepPlaying: Boolean = false, suggested: Boolean = false): Int {
+        if (tracks.isEmpty()) return -1
         val items = tracks.map(::mediaItemOf).let { list -> if (suggested) list.map(MediaItems::suggested) else list }
         val n = player.mediaItemCount
         if (n == 0) {
@@ -601,7 +608,7 @@ class PlaybackService : MediaLibraryService() {
             player.setMediaItems(items)
             player.prepare()
             publishExtras()
-            return
+            return 0
         }
         // Left at ENDED, the player ignores new songs and Play would restart the one that just finished.
         val ended = player.playbackState == Player.STATE_ENDED
@@ -621,6 +628,22 @@ class PlaybackService : MediaLibraryService() {
             if (!keepPlaying) player.pause()
             player.seekTo(timelinePos, 0)
         }
+        return playPos
+    }
+
+    /** The listener's hand reached play index [playIndex] of what comes next: it moves [handMark] further, never back. */
+    private fun markHand(playIndex: Int) {
+        val order = playOrder()
+        val at = order.playIndexOf(player.currentMediaItemIndex)
+        if (playIndex <= at || playIndex >= order.size) return
+        if (playIndex <= handMarkAt(order, at)) return
+        handMark = player.getMediaItemAt(order.timelineIndexOf(playIndex)).mediaId
+    }
+
+    /** Play index of [handMark] in what comes next after play index [at]; -1 when it isn't there (passed, or none). */
+    private fun handMarkAt(order: PlayOrder, at: Int): Int {
+        val id = handMark ?: return -1
+        return (at + 1 until order.size).firstOrNull { player.getMediaItemAt(order.timelineIndexOf(it)).mediaId == id } ?: -1
     }
 
     /** Play index of the first song after [current] (timeline index) that the app added; null when none. */
@@ -804,6 +827,7 @@ class PlaybackService : MediaLibraryService() {
         val at = order.playIndexOf(current)
         if (at < 0) return
         val items = (0 until order.size).map { player.getMediaItemAt(order.timelineIndexOf(it)) }
+        val handAt = handMarkAt(order, at).let { if (it < 0) -1 else it - (at + 1) }
         val keys = mediaKeys()
         val src = source
         val seed = Random.nextLong()
@@ -830,7 +854,8 @@ class PlaybackService : MediaLibraryService() {
             val lean = tuned?.lean ?: com.villamediana.sound.smart.MoodLean(feeling)
             val radio = tuned?.songs.orEmpty()
             // Up to the furthest song the listener moved by hand, nothing changes: only what comes after it adapts.
-            val keep = MoodQueue.pinned(upcoming, feeling)
+            // Up to the furthest place the listener's hand reached, the queue stays as they left it.
+            val keep = MoodQueue.kept(upcoming, feeling, handAt)
             val want = MoodQueue.wanted(feeling, answered, ruledOut = upcoming.drop(keep).count { it.pick && lean.rulesOut(it.track) })
             val lib = libraryTracks()
             val taste = taste()
@@ -1492,7 +1517,8 @@ class PlaybackService : MediaLibraryService() {
                         val added = resolveIds(ids, online).filterNotNull()
                         // Put there by hand: theirs, whatever the queue is.
                         added.forEach { mood = mood.placed(it) }
-                        insert(added, next)
+                        val at = insert(added, next)
+                        if (at >= 0) markHand(at + added.size - 1)
                         scheduleSave()
                     }
                 }
@@ -1506,6 +1532,7 @@ class PlaybackService : MediaLibraryService() {
                             mood = if (to < from && upcomingAt(to) != null) mood.fresh(now).raised(track, now) else mood.lowered(track)
                         }
                         move(from, to)
+                        markHand(maxOf(from, to))
                         scheduleSave()
                     }
                 }
@@ -1519,6 +1546,8 @@ class PlaybackService : MediaLibraryService() {
                             mood = mood.fresh(now).removed(track, pick, now)
                         }
                         removeAt(index)
+                        // The song now in its place was seen too; with none after it, the one before.
+                        markHand(if (index < player.mediaItemCount) index else index - 1)
                         scheduleSave()
                     }
                 }
