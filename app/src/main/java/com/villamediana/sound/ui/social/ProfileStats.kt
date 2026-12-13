@@ -1,5 +1,6 @@
 package com.villamediana.sound.ui.social
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -113,8 +114,7 @@ private fun CardNumber(value: String, label: String, modifier: Modifier = Modifi
     Column(modifier) {
         Text(
             value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
-            color = Color.White,
+            style = bigNumber(26.sp, Color.White.copy(alpha = 0.7f)),
             maxLines = 1,
         )
         Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)

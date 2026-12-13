@@ -1,5 +1,7 @@
 package com.villamediana.sound.ui.social
 
+import com.villamediana.sound.ui.components.livingLight
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -194,12 +196,16 @@ internal fun PersonCard(
 ) {
     val base = remember(person?.username) { if (person == null) SoundColors.Surface3 else seedColor(person.username) }
     val fill = remember(base) { personFill(base) }
+    // Alive like the retrospective's card: lights in the person's own colors going round.
+    val clock = com.villamediana.sound.ui.components.rememberFrameSeconds()
+    val light = remember(base) { com.villamediana.sound.ui.components.LightTrio.around(base, value = 0.85f) }
     Box(
         Modifier
             .padding(horizontal = Dimens.Gutter)
             .fillMaxWidth()
             .clip(RoundedCornerShape(30.dp))
             .background(fill)
+            .then(if (person != null) Modifier.livingLight(clock, light, strength = 0.55f, periodSeconds = 20f) else Modifier)
             // Sound waves from the top-right corner: quiet, just enough to make it a card about music.
             .waves()
             .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 22.dp),
@@ -229,8 +235,7 @@ internal fun PersonCard(
                 if (hours != null) {
                     Text(
                         stringResource(R.string.person_hours_value, hours(hours)),
-                        style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
+                        style = bigNumber(48.sp, light.a),
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -255,6 +260,18 @@ internal fun PersonCard(
         }
     }
 }
+
+/** A number set big like the retrospective's "2026": Outfit Black, white melting into [tint]. */
+internal fun bigNumber(size: androidx.compose.ui.unit.TextUnit, tint: Color): androidx.compose.ui.text.TextStyle =
+    androidx.compose.ui.text.TextStyle(
+        fontFamily = com.villamediana.sound.ui.theme.Outfit,
+        fontWeight = FontWeight.Black,
+        fontSize = size,
+        lineHeight = size * 1.05f,
+        letterSpacing = (-0.03).em,
+        fontFeatureSettings = "tnum",
+        brush = Brush.verticalGradient(listOf(Color.White, lerp(Color.White, tint, 0.45f))),
+    )
 
 /** The person's color as their card paints it: lit from the top-left, deepening to the corner. */
 internal fun personFill(base: Color): Brush =

@@ -505,6 +505,8 @@ private fun RemoteHeader(
                 .matchParentSize()
                 .background(Brush.verticalGradient(0f to wash.copy(alpha = 0.9f), 0.5f to wash.copy(alpha = 0.32f), 1f to SoundColors.Ink)),
         )
+        // Alive like the retrospective's card: the cover's colors going slowly round behind it.
+        com.villamediana.sound.ui.detail.HeaderLights(wash, coverSize + 220.dp, Modifier.matchParentSize())
         Column(
             Modifier
                 .fillMaxWidth()
@@ -536,7 +538,10 @@ private fun RemoteHeader(
             Spacer(Modifier.height(6.dp))
             Text(
                 title,
-                style = if (title.length > 26) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall,
+                // Big like the retrospective's "2026": the text melting into the cover's color.
+                style = (if (title.length > 26) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall).copy(
+                    brush = Brush.verticalGradient(listOf(SoundColors.Text, androidx.compose.ui.graphics.lerp(SoundColors.Text, wash, 0.4f))),
+                ),
                 color = SoundColors.Text,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

@@ -583,7 +583,7 @@ class MediaPlayerConnection(
 
     override fun positionNowMs(): Long = livePositionMs()
 
-    override fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean) {
+    override fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean, fadeInMs: Long) {
         if (tracks.isEmpty()) return
         val start = index.coerceIn(0, tracks.lastIndex)
         main.launch {
@@ -595,8 +595,31 @@ class MediaPlayerConnection(
             playArgs(tracks, start, source, SessionProtocol.SHUFFLE_OFF, smart = smart).apply {
                 putLong(SessionProtocol.ARG_START_POSITION, positionMs.coerceAtLeast(0))
                 putBoolean(SessionProtocol.ARG_AUTOPLAY, play)
+                if (play && fadeInMs > 0) putLong(SessionProtocol.ARG_FADE_IN, fadeInMs)
             },
         )
+    }
+
+    override fun playFaded(tracks: List<Track>, index: Int, source: PlaySource, positionMs: Long, fadeInMs: Long) {
+        if (tracks.isEmpty()) return
+        if (gate != null) return play(tracks, index, source)
+        val start = index.coerceIn(0, tracks.lastIndex)
+        main.launch {
+            remember(tracks)
+            clearError()
+        }
+        send(
+            SessionProtocol.PLAY,
+            playArgs(tracks, start, source, SessionProtocol.SHUFFLE_OFF, smart = false).apply {
+                putLong(SessionProtocol.ARG_START_POSITION, positionMs.coerceAtLeast(0))
+                putLong(SessionProtocol.ARG_FADE_IN, fadeInMs)
+            },
+        )
+    }
+
+    override fun fadeOut(ms: Long) {
+        if (gate != null) return
+        send(SessionProtocol.FADE_OUT, android.os.Bundle().apply { putLong(SessionProtocol.ARG_FADE_MS, ms) })
     }
 
     override fun stop() = withController { c ->

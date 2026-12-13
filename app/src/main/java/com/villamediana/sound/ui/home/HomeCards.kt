@@ -234,11 +234,23 @@ fun MixCard(mix: Mix, playing: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, 
     val moment = mix.kind == Mix.Kind.MOMENT
     Column(modifier.width(size).pressable(onOpen)) {
         Box(Modifier.size(size).clip(RoundedCornerShape(Dimens.CoverCorner))) {
+            val clock = if (moment) com.villamediana.sound.ui.components.rememberFrameSeconds() else null
             Crossfade(targetState = mix.covers, animationSpec = tween(320), label = "mixArt") { covers ->
-                MosaicCover(covers, Modifier.fillMaxSize(), seed = mix.id, shape = RectangleShape)
+                if (clock != null && covers.size >= 2) {
+                    // The moment's mix is alive: its covers glide past each other, like the retrospective's card.
+                    val glide = remember(covers) { covers.mapIndexed { i, c -> com.villamediana.sound.stats.RecapCover(c, "${mix.id}:$i") } }
+                    Box(Modifier.fillMaxSize().background(Color(0xFF07080C))) {
+                        com.villamediana.sound.ui.components.CoverGlide(
+                            glide, clock, Modifier.fillMaxSize(),
+                            tile = size * 0.5f, gap = 6.dp, columns = 2, tilt = -12f, zoom = 1.3f, corner = 8.dp, tilesPerSecond = 0.08f,
+                        )
+                    }
+                } else {
+                    MosaicCover(covers, Modifier.fillMaxSize(), seed = mix.id, shape = RectangleShape)
+                }
             }
             if (moment) {
-                MomentLight(Modifier.fillMaxSize())
+                MomentLight(Modifier.fillMaxSize(), clock)
                 MomentSeal(Modifier.align(Alignment.TopStart).padding(9.dp))
                 Box(
                     Modifier
@@ -266,19 +278,26 @@ fun MixCard(mix: Mix, playing: Boolean, onOpen: () -> Unit, onPlay: () -> Unit, 
     }
 }
 
-/** The accent's light washing in from the top-left corner, with rings of sound spreading from it (the moment's mix). */
+/**
+ * The accent's light washing in from the top-left corner, with rings of sound spreading from it (the
+ * moment's mix). With a [clock] the rings keep spreading out, each fading in and out on its way, so
+ * the loop has no seam.
+ */
 @Composable
-internal fun MomentLight(modifier: Modifier = Modifier) {
+internal fun MomentLight(modifier: Modifier = Modifier, clock: androidx.compose.runtime.State<Float>? = null) {
     val accent = SoundColors.Accent
+    val ticking = clock ?: com.villamediana.sound.ui.components.rememberFrameSeconds()
     Box(
         modifier
             .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), accent.copy(alpha = 0.18f), Color.Transparent)))
             .drawBehind {
                 val center = androidx.compose.ui.geometry.Offset(-6.dp.toPx(), -6.dp.toPx())
-                repeat(4) { i ->
+                val rings = 4
+                repeat(rings) { i ->
+                    val p = ((ticking.value / 6f) + i / rings.toFloat()) % 1f
                     drawCircle(
-                        Color.White.copy(alpha = 0.16f - i * 0.03f),
-                        radius = (34 + 30 * i).dp.toPx(),
+                        Color.White.copy(alpha = 0.2f * kotlin.math.sin(p * kotlin.math.PI.toFloat())),
+                        radius = (24f + 130f * p).dp.toPx(),
                         center = center,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5.dp.toPx()),
                     )

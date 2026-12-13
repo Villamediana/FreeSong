@@ -79,6 +79,9 @@ class PlaybackService : MediaLibraryService() {
 
     private lateinit var player: ExoPlayer
     private lateinit var crossfader: Crossfader
+
+    /** Fades of the songs that take turns on purpose (the retrospective's). */
+    private val ramp by lazy { VolumeRamp(scope, { player.volume = it }, { player.volume }) }
     private lateinit var session: MediaLibrarySession
     private lateinit var sleep: SleepTimerRunner
     private lateinit var output: OutputDeviceMonitor
@@ -1236,6 +1239,7 @@ class PlaybackService : MediaLibraryService() {
             if (isPlaying && listen.currentTrackId == null) startListen(player.currentMediaItem)
             listen.setPlaying(isPlaying)
             if (isPlaying) {
+                ramp.started()
                 consecutiveErrors = 0
                 startPositionSaver()
             } else {
@@ -1468,8 +1472,10 @@ class PlaybackService : MediaLibraryService() {
                     val keepCurrent = args.getBoolean(SessionProtocol.ARG_CONTINUE)
                     val startPosition = args.getLong(SessionProtocol.ARG_START_POSITION, 0L)
                     val autoPlay = args.getBoolean(SessionProtocol.ARG_AUTOPLAY, true)
+                    val fadeIn = args.getLong(SessionProtocol.ARG_FADE_IN, 0L)
                     val online = SessionProtocol.getOnline(args)
                     return serialized {
+                        if (fadeIn > 0) ramp.armFadeIn(fadeIn) else ramp.reset()
                         val kept = resolveIds(ids, online).withIndex().mapNotNull { (i, t) -> t?.let { IndexedValue(i, it) } }
                         if (kept.isNotEmpty()) {
                             // The requested song plays first, shuffled or not ("Aleatório" buttons pick a random start themselves).
@@ -1532,6 +1538,7 @@ class PlaybackService : MediaLibraryService() {
                     transposing = args.getBoolean(SessionProtocol.ARG_ENABLED)
                     retune()
                 }
+                SessionProtocol.FADE_OUT -> ramp.to(0f, args.getLong(SessionProtocol.ARG_FADE_MS, 800L))
                 SessionProtocol.SEEK_BLEND -> {
                     if (player.isPlaying) seekBlend.arm(player.currentPosition)
                     player.seekTo(args.getLong(SessionProtocol.ARG_POSITION).coerceAtLeast(0))

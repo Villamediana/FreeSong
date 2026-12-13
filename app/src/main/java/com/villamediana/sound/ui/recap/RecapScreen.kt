@@ -54,6 +54,8 @@ import com.villamediana.sound.stats.Recap
 import com.villamediana.sound.stats.RecapStoryPlan
 import com.villamediana.sound.stats.Recaps
 import com.villamediana.sound.ui.components.formatLongDuration
+import com.villamediana.sound.ui.components.glint
+import com.villamediana.sound.ui.components.livingLight
 import com.villamediana.sound.ui.nav.navigator
 import com.villamediana.sound.ui.theme.Dimens
 import com.villamediana.sound.ui.theme.SoundColors
@@ -63,11 +65,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class RecapViewModel(val year: Int) : ViewModel() {
     private companion object {
         /** Marks the queue the story put on. */
         const val SOURCE = "recap"
+
+        /** The song going away fades out this long, the next one fades in this long. */
+        const val SWITCH_FADE_MS = 900L
+        const val FADE_IN_MS = 1_800L
+
+        /** The story's first song rises slowly with the opening. */
+        const val OPEN_FADE_MS = 2_500L
+
+        /** Leaving the story: its song fades out before what was on comes back. */
+        const val LEAVE_FADE_MS = 600L
     }
 
     private val graph = SoundApplication.graph
@@ -82,24 +95,45 @@ class RecapViewModel(val year: Int) : ViewModel() {
     /** The song the story put on, by key (null: none yet). */
     private var playing: String? = null
 
+    /** Where each of the story's songs was left, so one coming back goes on from there. */
+    private val leftAt = HashMap<String, Long>()
+
+    /** The change of song under way (a fade out, then the next one fading in). */
+    private var switching: kotlinx.coroutines.Job? = null
+
     /** What the player had before the story borrowed it (null: nothing), put back on the way out. */
     private var before: Before? = null
 
     private class Before(val queue: List<com.villamediana.sound.data.db.Track>, val index: Int, val source: PlaySource?, val positionMs: Long, val smart: Boolean, val playing: Boolean)
 
     /**
-     * Leaving the story takes its songs along: what was on before comes back where it was (playing
-     * if it was), or the player empties when nothing was. Untouched when the listener put something
-     * else on meanwhile.
+     * Leaving the story takes its songs along, softly: they fade out, then what was on before comes
+     * back where it was (fading in if it was playing), or the player empties when nothing was.
+     * Untouched when the listener put something else on meanwhile.
      */
     fun leave() {
         if (playing == null) return
         playing = null
+        val wasSwitching = switching?.isActive == true
+        switching?.cancel()
         val player = graph.player
-        if (player.shared || player.state.value.source?.id != SOURCE) return
+        if (player.shared) return
         val b = before
         before = null
-        if (b == null) player.stop() else player.cue(b.queue, b.index, b.source, b.positionMs, b.smart, b.playing)
+        if (player.state.value.source?.id != SOURCE) {
+            // Left during the very first fade: the music from before was going away; it comes back.
+            if (wasSwitching && b != null) player.cue(b.queue, b.index, b.source, b.positionMs, b.smart, b.playing, fadeInMs = if (b.playing) FADE_IN_MS else 0L)
+            return
+        }
+        val wasPlaying = player.state.value.isPlaying
+        graph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            if (wasPlaying) {
+                player.fadeOut(LEAVE_FADE_MS)
+                kotlinx.coroutines.delay(LEAVE_FADE_MS)
+            }
+            if (player.state.value.source?.id != SOURCE) return@launch
+            if (b == null) player.stop() else player.cue(b.queue, b.index, b.source, b.positionMs, b.smart, b.playing, fadeInMs = if (b.playing) FADE_IN_MS else 0L)
+        }
     }
 
     override fun onCleared() = leave()
@@ -109,12 +143,14 @@ class RecapViewModel(val year: Int) : ViewModel() {
 
     /**
      * The year's songs behind the story: [song] ([RecapStoryPlan.soundtrack]), then the top songs.
-     * Sound off pauses what the story put on; on again picks it back up.
+     * A change of song is soft: the one playing fades out, the next fades in (from where it was left,
+     * when it comes back). Sound off pauses what the story put on; on again picks it back up.
      */
     fun soundtrack(r: Recap, song: com.villamediana.sound.stats.RecapSong?, on: Boolean, title: String) {
         val player = graph.player
         if (player.shared) return
         if (!on) {
+            switching?.cancel()
             if (playing != null && player.state.value.isPlaying) player.pauseHere()
             return
         }
@@ -122,17 +158,27 @@ class RecapViewModel(val year: Int) : ViewModel() {
         val first = song.track ?: song.remote?.asTransientTrack() ?: return
         val songs = listOf(first) + r.topSongs.filter { it.key != song.key }.mapNotNull { it.track ?: it.remote?.asTransientTrack() }
         if (playing == song.key) {
-            if (!player.state.value.isPlaying) player.togglePlayPause()
+            if (switching?.isActive != true && !player.state.value.isPlaying) player.togglePlayPause()
             return
         }
+        val now = player.state.value
         if (playing == null) {
-            val now = player.state.value
             before = now.takeIf { it.hasMedia && it.source?.id != SOURCE && it.queueIndex in it.queue.indices }?.let {
                 Before(it.queue, it.queueIndex, it.source, player.positionNowMs(), it.smart, it.isPlaying)
             }
         }
+        val leaving = playing
         playing = song.key
-        player.play(songs, 0, PlaySource(PlaySource.Type.SONGS, title, SOURCE))
+        val opening = leaving == null
+        switching?.cancel()
+        switching = viewModelScope.launch {
+            if (now.isPlaying) {
+                if (leaving != null && now.source?.id == SOURCE) leftAt[leaving] = player.positionNowMs()
+                player.fadeOut(SWITCH_FADE_MS)
+                kotlinx.coroutines.delay(SWITCH_FADE_MS)
+            }
+            player.playFaded(songs, 0, PlaySource(PlaySource.Type.SONGS, title, SOURCE), leftAt[song.key] ?: 0L, if (opening) OPEN_FADE_MS else FADE_IN_MS)
+        }
     }
 }
 
@@ -223,16 +269,10 @@ data class RecapTeaser(val year: Int, val listenedMs: Long, val covers: List<com
 @Composable
 fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val accent = SoundColors.Accent
-    val a = remember(accent) { hueShift(accent, 0f) }
-    val b = remember(accent) { hueShift(accent, 70f) }
-    val c = remember(accent) { hueShift(accent, -80f, value = 0.6f) }
+    val light = remember(accent) { com.villamediana.sound.ui.components.LightTrio(hueShift(accent, 0f), hueShift(accent, 70f), hueShift(accent, -80f, value = 0.6f)) }
+    val a = light.a
+    val clock = com.villamediana.sound.ui.components.rememberFrameSeconds()
     val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "recap-entry")
-    val drift by loop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(16_000, easing = androidx.compose.animation.core.LinearEasing)), label = "drift")
-    val glint by loop.animateFloat(
-        -0.5f, 1.5f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1_600, delayMillis = 2_200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
-        label = "glint",
-    )
     val breathe by loop.animateFloat(
         1f, 1.045f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1_200), androidx.compose.animation.core.RepeatMode.Reverse),
@@ -245,19 +285,12 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
             .height(184.dp)
             .clip(RoundedCornerShape(26.dp))
             .background(StoryInk)
-            .drawBehind {
-                // The story's light, three soft blobs going round.
-                val turn = drift * 2f * kotlin.math.PI.toFloat()
-                fun blob(color: androidx.compose.ui.graphics.Color, x: Float, y: Float, r: Float) =
-                    drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(color.copy(alpha = 0.85f), androidx.compose.ui.graphics.Color.Transparent), androidx.compose.ui.geometry.Offset(x, y), r), r, androidx.compose.ui.geometry.Offset(x, y))
-                blob(a, size.width * (0.22f + 0.12f * kotlin.math.cos(turn)), size.height * (0.35f + 0.25f * kotlin.math.sin(turn)), size.width * 0.55f)
-                blob(b, size.width * (0.75f + 0.1f * kotlin.math.sin(turn * 2f)), size.height * (0.7f + 0.2f * kotlin.math.cos(turn)), size.width * 0.5f)
-                blob(c, size.width * (0.55f + 0.15f * kotlin.math.cos(turn + 2f)), size.height * (0.1f + 0.2f * kotlin.math.sin(turn + 1f)), size.width * 0.45f)
-            }
+            // The story's light, three soft blobs going round.
+            .livingLight(clock, light)
             .clickable(onClick = onClick),
     ) {
         if (teaser.covers.isNotEmpty()) {
-            CoverGlide(teaser.covers, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(170.dp))
+            com.villamediana.sound.ui.components.CoverGlide(teaser.covers, clock, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(170.dp))
         }
         // The words stay readable over the covers.
         Box(
@@ -297,18 +330,8 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
                     .graphicsLayer { scaleX = breathe; scaleY = breathe; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f) }
                     .clip(CircleShape)
                     .background(StoryText)
-                    .drawWithContent {
-                        drawContent()
-                        // A glint crossing the button now and then.
-                        val x = size.width * glint
-                        drawRect(
-                            androidx.compose.ui.graphics.Brush.linearGradient(
-                                listOf(androidx.compose.ui.graphics.Color.Transparent, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.75f), androidx.compose.ui.graphics.Color.Transparent),
-                                start = androidx.compose.ui.geometry.Offset(x - size.height, 0f),
-                                end = androidx.compose.ui.geometry.Offset(x + size.height, size.height),
-                            ),
-                        )
-                    }
+                    // A glint crossing the button now and then.
+                    .glint(clock)
                     .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -320,55 +343,3 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/**
- * Three tilted columns of covers gliding past each other, up and down, without end: each column
- * repeats its own covers, so wrapping around after one whole round shows exactly the same picture
- * (nothing jumps, no cover pops in), and a running clock moves it instead of a looping tween.
- */
-@Composable
-private fun CoverGlide(covers: List<com.villamediana.sound.stats.RecapCover>, modifier: Modifier = Modifier) {
-    val tile = 66.dp
-    val gap = 8.dp
-    val columns = remember(covers) {
-        List(3) { col ->
-            covers.filterIndexed { i, _ -> i % 3 == col }
-                .ifEmpty { List(covers.size) { covers[(it + col) % covers.size] } }
-        }
-    }
-    // Seconds since the card showed up, running smoothly for as long as it's on screen.
-    val seconds = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        var start = -1L
-        while (true) {
-            androidx.compose.animation.core.withInfiniteAnimationFrameNanos { now ->
-                if (start < 0) start = now
-                seconds.floatValue = ((now - start) / 1_000_000L) / 1000f
-            }
-        }
-    }
-    Box(modifier.graphicsLayer { rotationZ = -14f; scaleX = 1.25f; scaleY = 1.25f }, contentAlignment = Alignment.Center) {
-        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.wrapContentHeight(unbounded = true)) {
-            for (col in 0 until 3) {
-                val seq = columns[col]
-                val down = col % 2 == 0
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(gap),
-                    modifier = Modifier.wrapContentHeight(unbounded = true).graphicsLayer {
-                        val stride = (tile + gap).toPx()
-                        val round = seq.size * stride
-                        // One tile every 10 s on the sides, twice that in the middle.
-                        val travelled = seconds.floatValue * stride / 10f * (1f + col % 2) + col * stride / 3f
-                        val d = travelled % round
-                        translationY = if (down) d - round / 2f else round / 2f - d
-                    },
-                ) {
-                    // One round of the column's covers plus enough to fill the card on either end.
-                    for (row in 0 until seq.size + 5) {
-                        val cover = seq[row % seq.size]
-                        com.villamediana.sound.ui.components.Cover(cover.cover, Modifier.size(tile), seed = cover.seed, shape = RoundedCornerShape(10.dp))
-                    }
-                }
-            }
-        }
-    }
-}

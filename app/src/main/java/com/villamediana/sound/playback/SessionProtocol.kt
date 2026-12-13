@@ -57,7 +57,11 @@ internal object SessionProtocol {
      */
     const val TRANSPOSE = "sound.TRANSPOSE"
 
-    val appCommands = listOf(PLAY, QUEUE_ADD, QUEUE_MOVE, QUEUE_REMOVE, QUEUE_SETTLED, SLEEP, RESTORE, SET_SHUFFLE, PREFETCH, SEEK_BLEND, TRANSPOSE)
+    /** Fades what plays out over [ARG_FADE_MS] (the retrospective changing songs); the next Play brings the volume back. */
+    const val FADE_OUT = "sound.FADE_OUT"
+    const val ARG_FADE_MS = "fade_ms"
+
+    val appCommands = listOf(PLAY, QUEUE_ADD, QUEUE_MOVE, QUEUE_REMOVE, QUEUE_SETTLED, SLEEP, RESTORE, SET_SHUFFLE, PREFETCH, SEEK_BLEND, TRANSPOSE, FADE_OUT)
 
     fun command(action: String) = SessionCommand(action, Bundle.EMPTY)
 
@@ -67,6 +71,8 @@ internal object SessionProtocol {
     const val ARG_START = "start"
     /** Where the start song begins (ms; a jam joined midway). */
     const val ARG_START_POSITION = "start_position"
+    /** The start song begins silent and fades in over this many ms once it sounds (0: plays at full volume). */
+    const val ARG_FADE_IN = "fade_in"
     /** False: the new queue is set up paused (a jam that is paused). Default true. */
     const val ARG_AUTOPLAY = "autoplay"
     /** The start song is the one playing: it keeps going and the new queue is put around it (a radio from it). */

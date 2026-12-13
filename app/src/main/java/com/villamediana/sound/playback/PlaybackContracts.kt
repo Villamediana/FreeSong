@@ -119,8 +119,17 @@ interface PlayerConnection {
      * Puts [tracks] back as the queue at [index], [positionMs] in, playing only when [play] (what
      * was on before a screen borrowed the player, e.g. the retrospective's songs).
      */
-    fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean) {}
+    fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean, fadeInMs: Long = 0L) {}
 
     /** Stops and empties the queue: nothing left in the mini player. */
     fun stop() {}
+
+    /**
+     * Plays [tracks] from [index], [positionMs] in, starting silent and rising over [fadeInMs] once
+     * it sounds (songs that take turns, like the retrospective's).
+     */
+    fun playFaded(tracks: List<Track>, index: Int, source: PlaySource, positionMs: Long, fadeInMs: Long) = play(tracks, index, source)
+
+    /** Fades what plays out over [ms] (the next Play brings the volume back). */
+    fun fadeOut(ms: Long) {}
 }
