@@ -50,10 +50,9 @@ object RecapStoryPlan {
     }
 
     /**
-     * The song behind the story at chapter [index], changing as it goes: the #2 opens, the first song
-     * of the year plays in its own chapter (then the #2 comes back), the top artist's chapter brings
-     * their most played song, and the #1 plays from its chapter to the end. Never the #1 before its
-     * chapter. Null with no songs.
+     * The song behind the story at chapter [index], changing as it goes: the #2 opens (and keeps
+     * playing through the first chapters), the top artist's chapter brings their most played song,
+     * and the #1 plays from its chapter to the end. Never the #1 before its chapter. Null with no songs.
      */
     fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int): RecapSong? {
         val top = r.topSongs
@@ -63,7 +62,6 @@ object RecapStoryPlan {
         if (crown in 0..index) return top[0]
         val artist = chapters.indexOf(RecapChapter.ARTIST)
         if (artist in 0..index) r.artistSongs.firstOrNull { it.key != top[0].key }?.let { return it }
-        if (index == chapters.indexOf(RecapChapter.FIRST)) r.firstSong?.takeIf { it.key != top[0].key }?.let { return it }
         return top[1]
     }
 
