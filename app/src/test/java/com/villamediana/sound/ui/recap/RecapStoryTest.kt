@@ -139,7 +139,7 @@ class RecapStoryTest {
         val expected = mapOf(
             RecapChapter.INTRO to "2",
             RecapChapter.FIRST to "voltou mais 170 vezes",
-            RecapChapter.TIME to "vezes seguidas",
+            RecapChapter.TIME to "minutos de música",
             RecapChapter.MARATHON to "14 de março",
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",

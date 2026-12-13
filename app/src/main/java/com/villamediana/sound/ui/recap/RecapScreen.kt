@@ -65,6 +65,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 class RecapViewModel(val year: Int) : ViewModel() {
+    private companion object {
+        /** Marks the queue the story put on. */
+        const val SOURCE = "recap"
+    }
+
     private val graph = SoundApplication.graph
 
     val recap: StateFlow<Recap?> = run {
@@ -74,32 +79,60 @@ class RecapViewModel(val year: Int) : ViewModel() {
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Which of the top songs the story put on (null: none yet). */
-    private var playing: Int? = null
+    /** The song the story put on, by key (null: none yet). */
+    private var playing: String? = null
+
+    /** What the player had before the story borrowed it (null: nothing), put back on the way out. */
+    private var before: Before? = null
+
+    private class Before(val queue: List<com.villamediana.sound.data.db.Track>, val index: Int, val source: PlaySource?, val positionMs: Long, val smart: Boolean, val playing: Boolean)
+
+    /**
+     * Leaving the story takes its songs along: what was on before comes back where it was (playing
+     * if it was), or the player empties when nothing was. Untouched when the listener put something
+     * else on meanwhile.
+     */
+    fun leave() {
+        if (playing == null) return
+        playing = null
+        val player = graph.player
+        if (player.shared || player.state.value.source?.id != SOURCE) return
+        val b = before
+        before = null
+        if (b == null) player.stop() else player.cue(b.queue, b.index, b.source, b.positionMs, b.smart, b.playing)
+    }
+
+    override fun onCleared() = leave()
 
     /** A jam is on: the story stays silent (the queue is everyone's). */
     val canSound: Boolean get() = !graph.player.shared
 
     /**
-     * The year's songs behind the story: [index] of the top songs ([RecapStoryPlan.soundtrack]).
+     * The year's songs behind the story: [song] ([RecapStoryPlan.soundtrack]), then the top songs.
      * Sound off pauses what the story put on; on again picks it back up.
      */
-    fun soundtrack(r: Recap, index: Int?, on: Boolean, title: String) {
+    fun soundtrack(r: Recap, song: com.villamediana.sound.stats.RecapSong?, on: Boolean, title: String) {
         val player = graph.player
         if (player.shared) return
         if (!on) {
             if (playing != null && player.state.value.isPlaying) player.pauseHere()
             return
         }
-        if (index == null) return
-        val songs = r.topSongs.mapNotNull { it.track ?: it.remote?.asTransientTrack() }
-        if (index !in songs.indices) return
-        if (playing == index) {
+        if (song == null) return
+        val first = song.track ?: song.remote?.asTransientTrack() ?: return
+        val songs = listOf(first) + r.topSongs.filter { it.key != song.key }.mapNotNull { it.track ?: it.remote?.asTransientTrack() }
+        if (playing == song.key) {
             if (!player.state.value.isPlaying) player.togglePlayPause()
             return
         }
-        playing = index
-        player.play(songs, index, PlaySource(PlaySource.Type.SONGS, title, "recap"))
+        if (playing == null) {
+            val now = player.state.value
+            before = now.takeIf { it.hasMedia && it.source?.id != SOURCE && it.queueIndex in it.queue.indices }?.let {
+                Before(it.queue, it.queueIndex, it.source, player.positionNowMs(), it.smart, it.isPlaying)
+            }
+        }
+        playing = song.key
+        player.play(songs, 0, PlaySource(PlaySource.Type.SONGS, title, SOURCE))
     }
 }
 
@@ -195,7 +228,6 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
     val c = remember(accent) { hueShift(accent, -80f, value = 0.6f) }
     val loop = androidx.compose.animation.core.rememberInfiniteTransition(label = "recap-entry")
     val drift by loop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(16_000, easing = androidx.compose.animation.core.LinearEasing)), label = "drift")
-    val glide by loop.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(10_000, easing = androidx.compose.animation.core.LinearEasing)), label = "glide")
     val glint by loop.animateFloat(
         -0.5f, 1.5f,
         androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1_600, delayMillis = 2_200, easing = androidx.compose.animation.core.FastOutSlowInEasing)),
@@ -225,7 +257,7 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
             .clickable(onClick = onClick),
     ) {
         if (teaser.covers.isNotEmpty()) {
-            CoverGlide(teaser.covers, glide, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(170.dp))
+            CoverGlide(teaser.covers, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(170.dp))
         }
         // The words stay readable over the covers.
         Box(
@@ -288,25 +320,51 @@ fun RecapEntry(teaser: RecapTeaser, onClick: () -> Unit, modifier: Modifier = Mo
     }
 }
 
-/** Three tilted columns of covers gliding past each other, up and down. */
+/**
+ * Three tilted columns of covers gliding past each other, up and down, without end: each column
+ * repeats its own covers, so wrapping around after one whole round shows exactly the same picture
+ * (nothing jumps, no cover pops in), and a running clock moves it instead of a looping tween.
+ */
 @Composable
-private fun CoverGlide(covers: List<com.villamediana.sound.stats.RecapCover>, glide: Float, modifier: Modifier = Modifier) {
+private fun CoverGlide(covers: List<com.villamediana.sound.stats.RecapCover>, modifier: Modifier = Modifier) {
     val tile = 66.dp
     val gap = 8.dp
+    val columns = remember(covers) {
+        List(3) { col ->
+            covers.filterIndexed { i, _ -> i % 3 == col }
+                .ifEmpty { List(covers.size) { covers[(it + col) % covers.size] } }
+        }
+    }
+    // Seconds since the card showed up, running smoothly for as long as it's on screen.
+    val seconds = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var start = -1L
+        while (true) {
+            androidx.compose.animation.core.withInfiniteAnimationFrameNanos { now ->
+                if (start < 0) start = now
+                seconds.floatValue = ((now - start) / 1_000_000L) / 1000f
+            }
+        }
+    }
     Box(modifier.graphicsLayer { rotationZ = -14f; scaleX = 1.25f; scaleY = 1.25f }, contentAlignment = Alignment.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.wrapContentHeight(unbounded = true)) {
             for (col in 0 until 3) {
+                val seq = columns[col]
                 val down = col % 2 == 0
                 Column(
                     verticalArrangement = Arrangement.spacedBy(gap),
                     modifier = Modifier.wrapContentHeight(unbounded = true).graphicsLayer {
                         val stride = (tile + gap).toPx()
-                        val d = glide * stride * (1f + col % 2)
-                        translationY = (if (down) d % stride - stride / 2f else stride / 2f - d % stride)
+                        val round = seq.size * stride
+                        // One tile every 10 s on the sides, twice that in the middle.
+                        val travelled = seconds.floatValue * stride / 10f * (1f + col % 2) + col * stride / 3f
+                        val d = travelled % round
+                        translationY = if (down) d - round / 2f else round / 2f - d
                     },
                 ) {
-                    for (row in 0 until 5) {
-                        val cover = covers[(row * 3 + col) % covers.size]
+                    // One round of the column's covers plus enough to fill the card on either end.
+                    for (row in 0 until seq.size + 5) {
+                        val cover = seq[row % seq.size]
                         com.villamediana.sound.ui.components.Cover(cover.cover, Modifier.size(tile), seed = cover.seed, shape = RoundedCornerShape(10.dp))
                     }
                 }

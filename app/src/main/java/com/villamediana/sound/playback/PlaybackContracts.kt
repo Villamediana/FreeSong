@@ -111,4 +111,16 @@ interface PlayerConnection {
      */
     fun queueSettled() {}
     fun setSleepTimer(timer: SleepTimer)
+
+    /** Where the current song is right now (ms). */
+    fun positionNowMs(): Long = 0L
+
+    /**
+     * Puts [tracks] back as the queue at [index], [positionMs] in, playing only when [play] (what
+     * was on before a screen borrowed the player, e.g. the retrospective's songs).
+     */
+    fun cue(tracks: List<Track>, index: Int, source: PlaySource?, positionMs: Long, smart: Boolean, play: Boolean) {}
+
+    /** Stops and empties the queue: nothing left in the mini player. */
+    fun stop() {}
 }
