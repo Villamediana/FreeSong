@@ -9,14 +9,13 @@ enum class RecapChapter(val seconds: Float) {
     INTRO(6.5f),
     FIRST(8f),
     TIME(9.5f),
-    MARATHON(8.5f),
     MONTHS(8.5f),
     RHYTHM(9f),
     GENRE(6.5f),
     ARTIST(10f),
     ARTISTS(8f),
-    SONG(10.5f),
-    SONGS(9f),
+    SONGS(8.5f),
+    SONG(12f),
     OUTRO(0f),
     ;
 
@@ -28,31 +27,42 @@ enum class RecapChapter(val seconds: Float) {
 enum class PartOfDay { DAWN, MORNING, AFTERNOON, NIGHT }
 
 object RecapStoryPlan {
-    /** A day only makes a chapter with at least an hour of music in it. */
-    const val MARATHON_MIN_MS = 60L * 60 * 1000
+    /** In the song of the year's chapter: the tease (silence) lasts this long, then the reveal. */
+    const val REVEAL_SECONDS = 3.2f
 
-    /** A work day: the day of the most listening beat it ("mais que um expediente"). */
-    const val WORK_DAY_MS = 8L * 60 * 60 * 1000
+    /** The #1 comes in past its opening, where it has already taken off (a long enough song). */
+    const val CROWN_START_MS = 30_000L
+    private const val CROWN_MIN_LENGTH_MS = 120_000L
+
+    /** Where the song of the year starts at its reveal: 30 s in for a song of 2 minutes or more. */
+    fun crownStartMs(song: RecapSong): Long {
+        val length = song.track?.durationMs?.takeIf { it > 0 } ?: song.remote?.durationMs ?: 0L
+        return if (length >= CROWN_MIN_LENGTH_MS) CROWN_START_MS else 0L
+    }
+
+    /** The YouTube video of [song] (its clip behind the reveal), when it has one. */
+    fun clipOf(song: RecapSong): String? = song.track?.videoId ?: song.remote?.videoId
 
     fun chapters(r: Recap): List<RecapChapter> = buildList {
         add(RecapChapter.INTRO)
         if (r.firstSong != null) add(RecapChapter.FIRST)
         add(RecapChapter.TIME)
-        if (r.topDay != null && r.topDayMs >= MARATHON_MIN_MS) add(RecapChapter.MARATHON)
         if (r.months.count { it > 0 } >= 2) add(RecapChapter.MONTHS)
         if (r.favoriteHour != null) add(RecapChapter.RHYTHM)
         if (r.topGenre != null) add(RecapChapter.GENRE)
         if (r.topArtists.isNotEmpty()) add(RecapChapter.ARTIST)
         if (r.topArtists.size >= 2) add(RecapChapter.ARTISTS)
-        if (r.topSongs.isNotEmpty()) add(RecapChapter.SONG)
+        // The countdown first (#5 to #2), the song of the year last: the climax.
         if (r.topSongs.size >= 2) add(RecapChapter.SONGS)
+        if (r.topSongs.isNotEmpty()) add(RecapChapter.SONG)
         add(RecapChapter.OUTRO)
     }
 
     /**
      * The song behind the story at chapter [index], changing as it goes: the #2 opens (and keeps
-     * playing through the first chapters), the top artist's chapter brings their most played song,
-     * and the #1 plays from its chapter to the end. Never the #1 before its chapter. Null with no songs.
+     * playing through the first chapters), the top artist's chapter brings their most played song
+     * (on through the countdown), and the #1 plays from its own chapter, the last one, to the end.
+     * Never the #1 before its chapter. Null with no songs.
      */
     fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int): RecapSong? {
         val top = r.topSongs
