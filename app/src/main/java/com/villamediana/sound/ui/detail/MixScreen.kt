@@ -130,7 +130,7 @@ private fun MixContent(mix: Mix) {
             if (mix.kind == com.villamediana.sound.smart.Mix.Kind.MOMENT) {
                 // The mix of this moment wears its light and spark here too.
                 androidx.compose.foundation.layout.Box(m) {
-                    GeneratedArt(mix.covers, tint, mix.title, Modifier.matchParentSize())
+                    GeneratedArt(mix.covers, tint, mix.title, Modifier.matchParentSize(), grooves = false)
                     com.villamediana.sound.ui.home.MomentLight(Modifier.matchParentSize().clip(RoundedCornerShape(Dimens.CoverCorner)))
                     com.villamediana.sound.ui.home.MomentSeal(Modifier.align(Alignment.TopStart).padding(12.dp), size = 36.dp)
                 }

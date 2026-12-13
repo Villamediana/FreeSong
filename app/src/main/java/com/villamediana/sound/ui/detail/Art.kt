@@ -67,10 +67,10 @@ internal fun topCovers(tracks: List<Track>, n: Int = 3): List<String> =
  * records pulled from a crate, and the name set heavy in the corner.
  */
 @Composable
-internal fun GeneratedArt(covers: List<String>, tint: Color, label: String, modifier: Modifier = Modifier) {
+internal fun GeneratedArt(covers: List<String>, tint: Color, label: String, modifier: Modifier = Modifier, grooves: Boolean = true) {
     BoxWithConstraints(modifier.clip(SleeveShape).background(tint)) {
         val side = maxWidth
-        Grooves(Color.White.copy(alpha = 0.09f), Modifier.fillMaxSize())
+        if (grooves) Grooves(Color.White.copy(alpha = 0.09f), Modifier.fillMaxSize())
         val fan = covers.take(3)
         val coverSize = side * 0.5f
         val spread = side * 0.16f
