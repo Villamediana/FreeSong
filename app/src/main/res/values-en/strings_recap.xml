@@ -93,4 +93,6 @@
     <string name="recap_marathon_other">The day the music never stopped</string>
     <string name="recap_entry_kicker">Your recap is here</string>
     <string name="recap_entry_cta">Watch now</string>
+    <string name="recap_thanks">Thanks for being with us in %1$d 💛</string>
+    <string name="recap_thanks_next">Here\'s to even more music in %1$d.</string>
 </resources>
