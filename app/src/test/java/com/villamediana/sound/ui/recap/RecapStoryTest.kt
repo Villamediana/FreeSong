@@ -101,9 +101,6 @@ class RecapStoryTest {
             topDayMs = 9L * 3_600_000L + 32L * 60_000L,
             // A Saturday from the morning into the night.
             topDayHours = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 35, 50, 40, 25, 30, 45, 55, 60, 50, 40, 35, 30, 20, 10).map { it * 60_000L },
-            repeatSong = songs[2],
-            repeatTimes = 14,
-            repeatDay = java.time.LocalDate.of(2026, 8, 2),
             covers = songs.map { RecapCover(it.cover, it.title) } +
                 listOf("Azul", "Sina", "Lanterna", "Flor", "Mar", "Sol", "Chão", "Vento", "Rio", "Lua", "Céu", "Areia").map { RecapCover(null, it) },
         )
@@ -144,7 +141,6 @@ class RecapStoryTest {
             RecapChapter.FIRST to "voltou mais 170 vezes",
             RecapChapter.TIME to "vezes seguidas",
             RecapChapter.MARATHON to "14 de março",
-            RecapChapter.REPEAT to "vezes num dia só",
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",
@@ -186,6 +182,26 @@ class RecapStoryTest {
         compose.onAllNodesWithText("Fechar", substring = false).fetchSemanticsNodes() // the X has its description
         compose.onRoot().performTouchInput { click(Offset(width * 0.85f, height * 0.5f)) }
         compose.runOnIdle { assertEquals(1, state.index); assertEquals(false, closed) }
+    }
+
+    @Test
+    fun theHomeCardIsAliveAndOpensTheStory() {
+        var opened = false
+        val covers = listOf("Oceano", "Trem-Bala", "Velha Infância", "Partilhar", "Garota de Ipanema", "Azul").map { RecapCover(null, it) }
+        // Its light and covers never stop: the clock is driven by hand.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { SoundTheme { RecapEntry(RecapTeaser(2026, 48_211L * 60_000L, covers), onClick = { opened = true }) } }
+        compose.mainClock.advanceTimeBy(3_000)
+        assertEquals(true, exists("Sua retrospectiva chegou"))
+        assertEquals(true, exists("2026"))
+        assertEquals(true, exists("Ver agora"))
+        if (shots) {
+            File(System.getProperty("user.dir"), "build/sound-shots").mkdirs()
+            save(File(System.getProperty("user.dir"), "build/sound-shots"), "recap-entry.png")
+        }
+        compose.onAllNodesWithText("Ver agora")[0].performClick()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(true, opened)
     }
 
     @Test

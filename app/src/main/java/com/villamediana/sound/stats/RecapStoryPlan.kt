@@ -10,7 +10,6 @@ enum class RecapChapter(val seconds: Float) {
     FIRST(8f),
     TIME(9.5f),
     MARATHON(8.5f),
-    REPEAT(9f),
     MONTHS(8.5f),
     RHYTHM(9f),
     GENRE(6.5f),
@@ -31,9 +30,6 @@ enum class PartOfDay { DAWN, MORNING, AFTERNOON, NIGHT }
 object RecapStoryPlan {
     /** A day only makes a chapter with at least an hour of music in it. */
     const val MARATHON_MIN_MS = 60L * 60 * 1000
-
-    /** One song on repeat makes a chapter from this many plays in one day. */
-    const val REPEAT_MIN = 4
 
     /** A work day: the day of the most listening beat it ("mais que um expediente"). */
     const val WORK_DAY_MS = 8L * 60 * 60 * 1000
@@ -56,7 +52,6 @@ object RecapStoryPlan {
         if (r.firstSong != null) add(RecapChapter.FIRST)
         add(RecapChapter.TIME)
         if (r.topDay != null && r.topDayMs >= MARATHON_MIN_MS) add(RecapChapter.MARATHON)
-        if (r.repeatSong != null && r.repeatTimes >= REPEAT_MIN) add(RecapChapter.REPEAT)
         if (r.months.count { it > 0 } >= 2) add(RecapChapter.MONTHS)
         if (r.favoriteHour != null) add(RecapChapter.RHYTHM)
         if (r.topGenre != null) add(RecapChapter.GENRE)

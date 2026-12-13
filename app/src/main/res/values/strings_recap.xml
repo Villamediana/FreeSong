@@ -93,8 +93,6 @@
     <string name="recap_marathon_unit">de música num dia só</string>
     <string name="recap_marathon_work">Mais que um expediente inteiro de trabalho</string>
     <string name="recap_marathon_other">Foi o dia em que a música não parou</string>
-    <string name="recap_repeat_tease">Teve um dia em que uma música não saiu do repeat…</string>
-    <string name="recap_repeat_label">Modo repeat</string>
-    <string name="recap_repeat_times">vezes num dia só</string>
-    <string name="recap_repeat_day">em %1$s</string>
+    <string name="recap_entry_kicker">Sua retrospectiva chegou</string>
+    <string name="recap_entry_cta">Ver agora</string>
 </resources>

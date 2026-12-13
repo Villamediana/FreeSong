@@ -93,8 +93,6 @@
     <string name="recap_marathon_unit">of music in a single day</string>
     <string name="recap_marathon_work">More than a full work day</string>
     <string name="recap_marathon_other">The day the music never stopped</string>
-    <string name="recap_repeat_tease">One day, a song just wouldn\'t leave repeat…</string>
-    <string name="recap_repeat_label">Repeat mode</string>
-    <string name="recap_repeat_times">times in a single day</string>
-    <string name="recap_repeat_day">on %1$s</string>
+    <string name="recap_entry_kicker">Your recap is here</string>
+    <string name="recap_entry_cta">Watch now</string>
 </resources>

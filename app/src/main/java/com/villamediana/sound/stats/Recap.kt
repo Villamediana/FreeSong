@@ -44,7 +44,7 @@ data class Recap(
     /** 0–23, the hour with the most listening. */
     val favoriteHour: Int? = null,
     val favoriteDay: DayOfWeek? = null,
-    /** Listening per month, January first (12 values). */
+    /** Listening per month, January first (12 values; December holds the music year's two ends). */
     val months: List<Long> = List(12) { 0L },
     /** Days with any listening. */
     val daysListened: Int = 0,
@@ -57,10 +57,6 @@ data class Recap(
     val topDay: LocalDate? = null,
     val topDayMs: Long = 0,
     val topDayHours: List<Long> = emptyList(),
-    /** The song played the most times in a single day ([repeatTimes], not skipped) and that day. */
-    val repeatSong: RecapSong? = null,
-    val repeatTimes: Int = 0,
-    val repeatDay: LocalDate? = null,
     /** Covers of the year's most played songs (the opening's wall), most played first. */
     val covers: List<RecapCover> = emptyList(),
 ) {
@@ -69,9 +65,11 @@ data class Recap(
 
 /**
  * Your year in music, once a year and the same days for everyone: from December 10th through
- * January 1st (gone on the 2nd), the year that is ending. Library listens (play_events) and online
- * ones (online_plays) together; a song heard online and later downloaded counts as one (same
- * YouTube id).
+ * January 1st (gone on the 2nd). The music year closes when it arrives: [year]'s retrospective
+ * counts from December 10th of the year before up to December 9th, and what plays from the 10th on
+ * already counts for the next one (so it stays the same all the time it is shown). Library listens
+ * (play_events) and online ones (online_plays) together; a song heard online and later downloaded
+ * counts as one (same YouTube id).
  */
 object Recaps {
     const val TOP = 5
@@ -101,10 +99,13 @@ object Recaps {
     /** Enough of the year was heard for its retrospective (more than [MIN_LISTENED_MS]). */
     fun worthTelling(listenedMs: Long): Boolean = listenedMs > MIN_LISTENED_MS
 
-    /** [year]'s span in local time: Jan 1st (inclusive) to the next Jan 1st (exclusive). */
+    /**
+     * [year]'s music year in local time: December 10th of the year before (inclusive) to December
+     * 10th of [year] (exclusive), the day its retrospective arrives.
+     */
     fun span(year: Int, zone: ZoneId = ZoneId.systemDefault()): LongRange {
-        val start = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = LocalDate.of(year + 1, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = LocalDate.of(year - 1, 12, OPENS_ON_DECEMBER).atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = LocalDate.of(year, 12, OPENS_ON_DECEMBER).atStartOfDay(zone).toInstant().toEpochMilli()
         return start until end
     }
 
@@ -167,12 +168,12 @@ object Recaps {
         val heardOn = HashSet<LocalDate>()
         val perDay = HashMap<LocalDate, Long>()
         val dayHours = HashMap<LocalDate, LongArray>()
-        val repeats = HashMap<Pair<LocalDate, String>, Int>()
+
         var first: Pair<Long, String>? = null
         var total = 0L
         var plays = 0
 
-        fun moment(at: Long, listened: Long, key: String, skipped: Boolean) {
+        fun moment(at: Long, listened: Long) {
             val t = Instant.ofEpochMilli(at).atZone(zone)
             val day = t.toLocalDate()
             hours[t.hour] += listened
@@ -183,7 +184,6 @@ object Recaps {
                 perDay.merge(day, listened, Long::plus)
                 dayHours.getOrPut(day) { LongArray(24) }[t.hour] += listened
             }
-            if (!skipped) repeats.merge(day to key, 1, Int::plus)
         }
 
         fun firstCandidate(at: Long, key: String, skipped: Boolean) {
@@ -202,7 +202,7 @@ object Recaps {
             acc.cover = t.coverPath ?: acc.cover
             acc.listened += e.listenedMs
             total += e.listenedMs
-            moment(e.playedAt, e.listenedMs, key, e.skipped)
+            moment(e.playedAt, e.listenedMs)
             firstCandidate(e.playedAt, key, e.skipped)
             if (!e.skipped) {
                 acc.plays++
@@ -230,7 +230,7 @@ object Recaps {
             if (acc.cover == null) acc.cover = p.thumbnailUrl
             acc.listened += p.listenedMs
             total += p.listenedMs
-            moment(p.playedAt, p.listenedMs, p.videoId, p.skipped)
+            moment(p.playedAt, p.listenedMs)
             firstCandidate(p.playedAt, p.videoId, p.skipped)
             if (!p.skipped) {
                 acc.plays++
@@ -265,10 +265,6 @@ object Recaps {
             .take(WALL)
             .toList()
         val topDay = perDay.entries.maxWithOrNull(compareBy<Map.Entry<LocalDate, Long>> { it.value }.thenByDescending { it.key })
-        // The most times one song played in a day; the earliest such day when tied.
-        val repeat = repeats.entries.maxWithOrNull(
-            compareBy<Map.Entry<Pair<LocalDate, String>, Int>> { it.value }.thenByDescending { it.key.first },
-        )
         // Artists show their time, so time ranks them; songs show how many times, so plays rank them.
         val topArtists = artists.values
             .filter { it.plays > 0 }
@@ -296,9 +292,6 @@ object Recaps {
             topDay = topDay?.key,
             topDayMs = topDay?.value ?: 0L,
             topDayHours = topDay?.let { dayHours[it.key]?.toList() } ?: emptyList(),
-            repeatSong = repeat?.let { r -> songs[r.key.second]?.let { a -> song(r.key.second, a) } },
-            repeatTimes = repeat?.value ?: 0,
-            repeatDay = repeat?.key?.first,
             covers = covers,
         )
     }
