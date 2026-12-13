@@ -55,18 +55,35 @@ data class Recap(
 }
 
 /**
- * Your year in music, once a year: all through January, the year that just ended. Library listens
- * (play_events) and online ones (online_plays) together; a song heard online and later downloaded
- * counts as one (same YouTube id).
+ * Your year in music, once a year and the same days for everyone: from December 10th through
+ * January 1st (gone on the 2nd), the year that is ending. Library listens (play_events) and online
+ * ones (online_plays) together; a song heard online and later downloaded counts as one (same
+ * YouTube id).
  */
 object Recaps {
     const val TOP = 5
 
-    /** The year the retrospective shows at [now]: last year during January, none the rest of the year. */
+    /** The day the retrospective arrives, every December. */
+    const val OPENS_ON_DECEMBER = 10
+
+    /** It only shows with more than this much heard in the year: a story needs something to tell. */
+    const val MIN_LISTENED_MS = 5L * 60 * 60 * 1000
+
+    /**
+     * The year the retrospective shows at [now]: this year from December 10th to the 31st, last year
+     * on January 1st, none the rest of the year.
+     */
     fun yearShown(now: Long, zone: ZoneId = ZoneId.systemDefault()): Int? {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-        return if (today.month == Month.JANUARY) today.year - 1 else null
+        return when {
+            today.month == Month.DECEMBER && today.dayOfMonth >= OPENS_ON_DECEMBER -> today.year
+            today.month == Month.JANUARY && today.dayOfMonth == 1 -> today.year - 1
+            else -> null
+        }
     }
+
+    /** Enough of the year was heard for its retrospective (more than [MIN_LISTENED_MS]). */
+    fun worthTelling(listenedMs: Long): Boolean = listenedMs > MIN_LISTENED_MS
 
     /** [year]'s span in local time: Jan 1st (inclusive) to the next Jan 1st (exclusive). */
     fun span(year: Int, zone: ZoneId = ZoneId.systemDefault()): LongRange {

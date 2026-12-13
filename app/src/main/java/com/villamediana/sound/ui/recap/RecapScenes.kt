@@ -102,7 +102,7 @@ private fun Caps(text: String, t: Float, start: Float, color: Color = StoryMuted
 // ---------------------------------------------------------------- 1. opening
 
 @Composable
-internal fun IntroScene(r: Recap, t: Float, clock: Float, glow: Glow) {
+internal fun IntroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture: Boolean = false) {
     Box(Modifier.fillMaxSize()) {
         Ripples(clock, Color.White, strength = easeOut(phase(t, 0.4f, 1.6f)))
         WaveLine(
@@ -133,11 +133,12 @@ internal fun IntroScene(r: Recap, t: Float, clock: Float, glow: Glow) {
                 Spacer(Modifier.height(u(4f)))
                 Kinetic(stringResource(R.string.recap_hero_label), t, 2.1f, Big.copy(fontSize = usp(8.2f)))
                 Spacer(Modifier.height(u(10f)))
+                // How to walk the story is no news on a picture.
                 Text(
                     stringResource(R.string.recap_intro_hint),
                     style = Lead.copy(fontSize = usp(3.6f)),
                     color = StoryMuted,
-                    modifier = Modifier.graphicsLayer { alpha = easeOut(phase(t, 3.4f, 0.8f)) * (0.55f + 0.45f * sin(clock * 3f)) },
+                    modifier = Modifier.graphicsLayer { alpha = if (forPicture) 0f else easeOut(phase(t, 3.4f, 0.8f)) * (0.55f + 0.45f * sin(clock * 3f)) },
                 )
             }
         }
@@ -610,7 +611,7 @@ internal fun SongsScene(r: Recap, t: Float, clock: Float, glow: Glow) {
 // ---------------------------------------------------------------- 11. the closing poster
 
 @Composable
-internal fun OutroScene(r: Recap, t: Float, clock: Float, glow: Glow, onAgain: () -> Unit) {
+internal fun OutroScene(r: Recap, t: Float, clock: Float, glow: Glow, forPicture: Boolean = false, onAgain: () -> Unit, onShare: () -> Unit = {}) {
     val locale = Locale.getDefault()
     Stage {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -662,17 +663,32 @@ internal fun OutroScene(r: Recap, t: Float, clock: Float, glow: Glow, onAgain: (
                 }
             }
             Spacer(Modifier.height(u(8f)))
-            Text(
-                stringResource(R.string.recap_again),
-                style = Big.copy(fontSize = usp(4.4f)),
-                color = StoryText,
-                modifier = Modifier
-                    .rise(t, 1.8f)
-                    .clip(CircleShape)
-                    .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                    .clickable(onClick = onAgain)
-                    .padding(horizontal = u(7f), vertical = u(3f)),
-            )
+            // The buttons stay off the picture (it keeps their room: the card doesn't move).
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(u(3f)),
+                modifier = Modifier.rise(t, 1.8f).graphicsLayer { alpha = if (forPicture) 0f else 1f },
+            ) {
+                Text(
+                    stringResource(R.string.recap_share_all),
+                    style = Big.copy(fontSize = usp(4.4f)),
+                    color = StoryInk,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(StoryText)
+                        .clickable(enabled = !forPicture, onClick = onShare)
+                        .padding(horizontal = u(7f), vertical = u(3f)),
+                )
+                Text(
+                    stringResource(R.string.recap_again),
+                    style = Big.copy(fontSize = usp(4.4f)),
+                    color = StoryText,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+                        .clickable(enabled = !forPicture, onClick = onAgain)
+                        .padding(horizontal = u(7f), vertical = u(3f)),
+                )
+            }
         }
     }
 }

@@ -285,8 +285,8 @@ private fun HomeFeed(
             )
         }
 
-        // January: the year that ended, in music (once there is a minute to tell).
-        if (recap != null && recap.second >= 60_000) {
+        // December 10th to January 1st: the year in music, once more than 5 hours were heard.
+        if (recap != null && com.villamediana.sound.stats.Recaps.worthTelling(recap.second)) {
             val idx = order++
             item(key = "recap", contentType = "recap") {
                 com.villamediana.sound.ui.recap.RecapEntry(

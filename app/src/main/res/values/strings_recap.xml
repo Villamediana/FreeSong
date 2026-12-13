@@ -77,4 +77,10 @@
     <string name="recap_sound_on">Ligar o som</string>
     <string name="recap_sound_off">Desligar o som</string>
     <string name="recap_close">Fechar</string>
+    <string name="recap_share">Compartilhar esta parte</string>
+    <string name="recap_share_all">Compartilhar</string>
+    <string name="recap_share_text">Minha retrospectiva %1$d no FreeSong 🎧</string>
+    <string name="recap_share_failed">Não deu pra criar o vídeo agora</string>
+    <string name="recap_film_recording">Gravando o vídeo…</string>
+    <string name="recap_film_cancel">Cancelar</string>
 </resources>

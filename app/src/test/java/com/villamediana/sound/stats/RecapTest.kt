@@ -26,13 +26,28 @@ class RecapTest {
     private fun online(videoId: String, title: String, artist: String, at: Long, ms: Long = 180_000, skipped: Boolean = false) =
         OnlinePlay(videoId = videoId, title = title, artist = artist, thumbnailUrl = "https://i/$videoId", playedAt = at, listenedMs = ms, completed = !skipped, skipped = skipped)
 
-    @Test fun onceAYearAllThroughJanuaryWithTheYearThatEnded() {
-        assertEquals(null, Recaps.yearShown(at(2026, 11, 7, 15), zone))
-        assertEquals(null, Recaps.yearShown(at(2026, 12, 31, 23), zone))
+    @Test fun fromDecemberTenthToNewYearsDayForEveryone() {
+        assertEquals(null, Recaps.yearShown(at(2026, 11, 30, 23), zone))
+        assertEquals(null, Recaps.yearShown(at(2026, 12, 9, 23), zone))
+        assertEquals(2026, Recaps.yearShown(at(2026, 12, 10, 0), zone))
+        assertEquals(2026, Recaps.yearShown(at(2026, 12, 31, 23), zone))
+        // New Year's Day still tells the year that just ended; the 2nd it is gone.
         assertEquals(2026, Recaps.yearShown(at(2027, 1, 1, 0), zone))
-        assertEquals(2026, Recaps.yearShown(at(2027, 1, 31, 23), zone))
-        assertEquals(null, Recaps.yearShown(at(2027, 2, 1, 0), zone))
+        assertEquals(2026, Recaps.yearShown(at(2027, 1, 1, 23), zone))
+        assertEquals(null, Recaps.yearShown(at(2027, 1, 2, 0), zone))
+        assertEquals(null, Recaps.yearShown(at(2027, 6, 15, 12), zone))
+        // The phone's own day counts, not UTC's.
+        val sp = ZoneId.of("America/Sao_Paulo")
+        assertEquals(null, Recaps.yearShown(at(2026, 12, 10, 2), sp)) // 23:00 on the 9th in São Paulo
+        assertEquals(2026, Recaps.yearShown(at(2026, 12, 10, 3), sp)) // midnight of the 10th
         assertEquals(at(2026, 1, 1, 0) until at(2027, 1, 1, 0), Recaps.span(2026, zone))
+    }
+
+    @Test fun onlyMoreThanFiveHoursMakeAStory() {
+        val fiveHours = 5L * 60 * 60 * 1000
+        assertEquals(false, Recaps.worthTelling(0))
+        assertEquals(false, Recaps.worthTelling(fiveHours))
+        assertEquals(true, Recaps.worthTelling(fiveHours + 60_000))
     }
 
     @Test fun onlyTheYearCounts() {

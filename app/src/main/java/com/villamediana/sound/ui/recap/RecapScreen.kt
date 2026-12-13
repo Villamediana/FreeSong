@@ -134,7 +134,7 @@ fun RecapScreen(year: Int, soundtrack: Boolean = true, auto: Boolean = true, sto
     )
 }
 
-/** The Início's way in, all through January: the year that ended. */
+/** The Início's way in, from December 10th to January 1st: the year in music. */
 @Composable
 fun RecapEntry(year: Int, listenedMs: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Row(
