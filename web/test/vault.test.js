@@ -212,3 +212,16 @@ test('sincronizar: outro aparelho gravou no meio (409) — lê de novo e junta',
   assert.deepEqual(sync.data.likes.map((l) => l.s.i), ['a', 'b', 'c']);
   assert.deepEqual(normalize(await lock.openVault(relay.r.data, key)).likes.map((l) => l.s.i), ['a', 'b', 'c']);
 });
+
+test('a playlist colaborativa leva o elo dela (o celular precisa dele), e a sem elo não ganha nada', () => {
+  const v = normalize({ lists: [
+    { k: '1', n: 'Junto', at: 1, up: 2, s: [{ i: 'a1', t: 'A' }], cl: { i: 'cabc', o: 'u1', k: 'S2V5' } },
+    { k: '2', n: 'Minha', at: 1, up: 2, cl: { i: 'faltando' } },
+  ] });
+  assert.deepEqual(v.lists[0].cl, { i: 'cabc', o: 'u1', k: 'S2V5' });
+  assert.equal(v.lists[1].cl, null);
+  const out = compact(v);
+  assert.deepEqual(out.lists[0].cl, { i: 'cabc', o: 'u1', k: 'S2V5' });
+  assert.equal('cl' in out.lists[1], false);
+  assert.ok(same(normalize(out), v));
+});

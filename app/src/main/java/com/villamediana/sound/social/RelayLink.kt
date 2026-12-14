@@ -43,6 +43,10 @@ sealed interface RelayEvent {
     data class VaultChanged(val rev: Long) : RelayEvent
     /** What plays changed on a computer (or another phone) of this profile: the mini player may follow. */
     data class NowChanged(val rev: Long) : RelayEvent
+    /** A shared playlist changed (its songs, or who is in it). */
+    data class CollabChanged(val id: String) : RelayEvent
+    /** A shared playlist is over for this profile (taken out, or its owner ended it). */
+    data class CollabGone(val id: String) : RelayEvent
     /** The relay turned this phone away (profile deleted, signed out from another phone): check the account. */
     data object SignedOut : RelayEvent
 }
@@ -206,6 +210,8 @@ class RelayLink(
                 "profile" -> _events.tryEmit(RelayEvent.ProfileChanged(RelayJson.decodeFromJsonElement(Profile.serializer(), o["user"]!!)))
                 "vault" -> _events.tryEmit(RelayEvent.VaultChanged(o["rev"]?.jsonPrimitive?.long ?: 0))
                 "now" -> _events.tryEmit(RelayEvent.NowChanged(o["rev"]?.jsonPrimitive?.long ?: 0))
+                "collab" -> _events.tryEmit(RelayEvent.CollabChanged(o["id"]!!.jsonPrimitive.content))
+                "collab.gone" -> _events.tryEmit(RelayEvent.CollabGone(o["id"]!!.jsonPrimitive.content))
             }
         }
     }

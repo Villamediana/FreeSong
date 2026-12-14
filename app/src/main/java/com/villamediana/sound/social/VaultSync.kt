@@ -141,6 +141,10 @@ class PhoneVault(
     private val shared: SharedSongDao,
     private val genres: suspend () -> Pair<Boolean, Set<String>>,
     private val setGenres: suspend (Set<String>) -> Unit,
+    /** The shared playlists' links here, by playlist id ([CollabSync.vaultLinks]). */
+    private val collabLinks: suspend () -> Map<Long, VCollab> = { emptyMap() },
+    /** A shared playlist from another phone of this profile: linked here too ([CollabSync.fromVault]). */
+    private val linkFromVault: suspend (Long, VCollab) -> Unit = { _, _ -> },
 ) : VaultLocal {
     override suspend fun export(base: VaultData?, now: Long): VaultData {
         val since = now - VaultMerge.PLAYS_KEPT_MS
@@ -159,7 +163,7 @@ class PhoneVault(
         return VaultData(
             likes = library.vaultLikes().map { (s, at) -> VLike(s.toV(), at) }.sortedBy { it.song.videoId },
             plays = plays.distinctBy { it.key }.sortedWith(compareByDescending<VPlay> { it.at }.thenBy { it.videoId }),
-            playlists = library.vaultPlaylists().map { p ->
+            playlists = collabLinks().let { links -> library.vaultPlaylists().map { p -> p to links[p.playlist.id] } }.map { (p, link) ->
                 VPlaylist(
                     key = p.playlist.createdAt.toString(),
                     name = p.playlist.name,
@@ -169,6 +173,7 @@ class PhoneVault(
                     createdAt = p.playlist.createdAt,
                     updatedAt = p.playlist.updatedAt,
                     songs = p.songs.map { it.toV() },
+                    collab = link,
                 )
             }.sortedBy { it.key },
             imported = library.importedList().map { VImported(it.url, it.name, it.owner, it.coverUrl, it.tracksJson, it.trackCount, it.importedAt) }.sortedBy { it.url },
@@ -217,6 +222,14 @@ class PhoneVault(
         }
         val kept = merged.playlists.mapTo(HashSet()) { it.key }
         for ((key, p) in here) if (key !in kept && key in mineLists) library.deletePlaylistFromVault(p.playlist.id)
+        // Shared with friends on another phone of this profile: followed here too.
+        if (merged.playlists.any { it.collab != null }) {
+            val ids = library.vaultPlaylists().associate { it.playlist.createdAt.toString() to it.playlist.id }
+            for (p in merged.playlists) {
+                val c = p.collab ?: continue
+                ids[p.key]?.let { linkFromVault(it, c) }
+            }
+        }
         // Playlists from Spotify.
         val mineImported = local.imported.associateBy { it.url }
         for (p in merged.imported) {
@@ -254,9 +267,9 @@ class PhoneVault(
         val g = merged.genres
         if (g != null && g.chosen && g != local.genres) setGenres(g.ids.toSet())
     }
-
-    private fun RemoteTrack.toV() = VSong(videoId, title, artist, album, durationMs, thumbnailUrl, url)
 }
+
+internal fun RemoteTrack.toV() = VSong(videoId, title, artist, album, durationMs, thumbnailUrl, url)
 
 /** The song as the player streams it. */
 internal fun VSong.toRemote() = RemoteTrack(

@@ -100,6 +100,10 @@ import com.villamediana.sound.ui.sheets.SheetTitle
 import com.villamediana.sound.ui.sheets.SoundSheet
 import com.villamediana.sound.ui.sheets.SoundTextField
 import com.villamediana.sound.ui.social.SendPlaylistSheet
+import com.villamediana.sound.ui.social.CollabInviteSheet
+import com.villamediana.sound.ui.social.CollabPeopleSheet
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.GroupAdd
 import com.villamediana.sound.ui.social.canSendPlaylist
 import com.villamediana.sound.ui.theme.Dimens
 import com.villamediana.sound.ui.theme.LocalBottomInset
@@ -229,6 +233,13 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var sendingToFriend by rememberSaveable { mutableStateOf(false) }
     val friends by graph.social.friends.collectAsStateWithLifecycle()
+    // Shared with friends to change together: who is in it, who created it.
+    val collab by remember(summary.id) { graph.social.collabs.observe(summary.id) }.collectAsStateWithLifecycle(null)
+    val me by graph.social.account.me.collectAsStateWithLifecycle()
+    val collabOwner = collab?.let { it.ownerId == me?.id } ?: true
+    val collabPeople = remember(collab?.membersJson) { collab?.let { graph.social.collabs.people(it) }.orEmpty() }
+    var inviting by rememberSaveable { mutableStateOf(false) }
+    var showingPeople by rememberSaveable { mutableStateOf(false) }
     var dragStartIndex by remember { mutableIntStateOf(-1) }
 
     BackHandler(enabled = editing) { editing = false }
@@ -280,8 +291,10 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
 
     CollectionScaffold(
         header = HeaderSpec(
-            overline = stringResource(R.string.detail_overline_playlist),
+            overline = stringResource(if (collab != null) R.string.collab_overline else R.string.detail_overline_playlist),
             title = summary.name,
+            owner = collabPeople.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name.substringBefore(' ') },
+            onOwnerClick = if (collab != null) ({ showingPeople = true }) else null,
             description = playlist.description,
             meta = if (entries.isEmpty()) countText else MetaFormat.countAndDuration(countText, summary.durationMs),
             wash = wash,
@@ -315,6 +328,13 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
                     add(MenuItem(Icons.Rounded.Edit, res.getString(R.string.sheet_edit_info_title)) { editingInfo = true })
                     if (entries.size > 1) add(MenuItem(Icons.Rounded.SwapVert, res.getString(R.string.detail_menu_reorder)) { editing = true })
                     addAll(queueMenuItems(tracks, res, snackbar.feedback) { sheets.addToPlaylist = it })
+                    // Changed together with friends: the owner calls them; everyone sees who is in it.
+                    val link = collab
+                    if (link != null) {
+                        add(MenuItem(Icons.Rounded.Group, res.getString(R.string.collab_people)) { showingPeople = true })
+                    } else if (friends.friends.isNotEmpty() && me != null) {
+                        add(MenuItem(Icons.Rounded.GroupAdd, res.getString(R.string.collab_invite)) { inviting = true })
+                    }
                     // The whole playlist into a friend's conversation (the songs only on this phone stay out).
                     if (friends.friends.isNotEmpty() && canSendPlaylist(tracks)) {
                         add(MenuItem(Icons.AutoMirrored.Rounded.Send, res.getString(R.string.sheet_send_friend)) { sendingToFriend = true })
@@ -338,13 +358,20 @@ private fun PlaylistContent(detail: PlaylistDetail, vm: PlaylistViewModel) {
             if (sendingToFriend) {
                 SendPlaylistSheet(summary.name, tracks = { tracks }, feedback = snackbar.feedback, onDismiss = { sendingToFriend = false })
             }
+            if (inviting) {
+                CollabInviteSheet(summary.id, collab, onDismiss = { inviting = false })
+            }
+            collab?.takeIf { showingPeople }?.let { link ->
+                CollabPeopleSheet(summary.id, link, onDismiss = { showingPeople = false })
+            }
             if (editingInfo) {
                 PlaylistInfoSheet(PlaylistInfoTarget.Local(summary.id), onDismiss = { editingInfo = false })
             }
             if (confirmDelete) {
                 ConfirmDialog(
                     title = stringResource(R.string.detail_delete_playlist_title),
-                    body = stringResource(R.string.detail_delete_playlist_body, summary.name),
+                    body = stringResource(R.string.detail_delete_playlist_body, summary.name) +
+                        (if (collab != null && collabOwner) "\n\n" + stringResource(R.string.collab_delete_owner_body) else ""),
                     confirm = stringResource(R.string.delete),
                     onConfirm = {
                         confirmDelete = false

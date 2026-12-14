@@ -202,6 +202,8 @@ data class Delivery(
     val emoji: String? = null,
     val voice: VoiceInfo? = null,
     val playlist: PlaylistRef? = null,
+    /** "collab": the invite to a collaborative playlist. */
+    val collab: CollabInvite? = null,
     /** The message this one answers (its delivery id, the same on both phones). */
     val replyTo: Long? = null,
 )
@@ -209,6 +211,21 @@ data class Delivery(
 /** A voice message as it travels: how long, its waves (one level 0–f per bar) and its size. */
 @Serializable
 data class VoiceInfo(val ms: Long, val wave: String, val bytes: Long = 0)
+
+/** A collaborative playlist as the relay tells it: who owns it, who is in, its version, its sealed contents. */
+@Serializable
+data class CollabInfo(
+    val id: String,
+    val owner: Profile? = null,
+    val members: List<Profile> = emptyList(),
+    val rev: Long = 0,
+    val updatedAt: Long = 0,
+    val data: String? = null,
+)
+
+/** The invite to a collaborative playlist, as it comes in the conversation: its id, name and key. */
+@Serializable
+data class CollabInvite(val id: String, val name: String, val key: String)
 
 @Serializable
 data class Mailbox(val deliveries: List<Delivery> = emptyList(), val from: List<Profile> = emptyList(), val requests: Int = 0)

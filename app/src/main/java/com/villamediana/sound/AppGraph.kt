@@ -441,6 +441,7 @@ class AppGraph(context: Context) {
             setGenres = { settings.setFavoriteGenres(it) },
             listenedBefore = { settings.settings.first().listenedBeforeMs },
             savedQueueAt = { com.villamediana.sound.playback.QueueSnapshot.decode(settings.settings.first().lastQueueJson)?.savedAt ?: 0L },
+            collabDao = db.collabs(),
         )
     }
 

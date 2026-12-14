@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collab_note_in">Invited you to the collaborative playlist “%1$s”</string>
+    <string name="collab_title">Collaborative playlist</string>
+    <string name="collab_sub_owner">Everyone changes the songs. Only you invite.</string>
+    <string name="collab_sub_member">Everyone changes the songs. Only its creator invites.</string>
+    <string name="collab_invite">Invite friends</string>
+    <string name="collab_people">People in the playlist</string>
+    <string name="collab_owner">creator</string>
+    <string name="collab_you">you</string>
+    <string name="collab_remove">Remove</string>
+    <string name="collab_leave">Leave playlist</string>
+    <string name="collab_left">You left. The playlist stays with you.</string>
+    <string name="collab_invited">Invite sent</string>
+    <string name="collab_failed">Couldn’t do it now. Try again.</string>
+    <string name="collab_lib_sub">Collaborative · %1$s</string>
+    <string name="collab_overline">Collaborative playlist</string>
+    <string name="collab_delete_owner_body">Your friends keep a copy.</string>
+</resources>
