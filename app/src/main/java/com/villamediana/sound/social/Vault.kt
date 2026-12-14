@@ -62,6 +62,13 @@ object VaultCrypto {
 
     private val NOW_AAD = byteArrayOf(VERSION) + "freesong-now-v1".toByteArray()
 
+    /** A collaborative playlist's contents: its own key (shared with its members), squeezed and sealed. */
+    fun sealCollab(plain: ByteArray, key: ByteArray): String = b64(seal(gzip(plain), key, COLLAB_AAD))
+
+    fun openCollab(sealed: String, key: ByteArray): ByteArray? = runCatching { gunzip(open(unb64(sealed), key, COLLAB_AAD)) }.getOrNull()
+
+    private val COLLAB_AAD = byteArrayOf(VERSION) + "freesong-collab-v1".toByteArray()
+
     private fun seal(plain: ByteArray, key: ByteArray, aad: ByteArray = byteArrayOf(VERSION)): ByteArray {
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -127,6 +134,8 @@ data class VPlaylist(
     @SerialName("at") val createdAt: Long,
     @SerialName("up") val updatedAt: Long,
     @SerialName("s") val songs: List<VSong> = emptyList(),
+    /** Shared with friends to change together: its link (this profile's other phones follow it too). */
+    @SerialName("cl") val collab: VCollab? = null,
 )
 
 /** A playlist brought from Spotify (its songs as the import found them). */

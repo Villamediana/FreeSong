@@ -98,6 +98,35 @@ data class PlaylistTrack(
     val addedAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * A playlist shared with friends to change together (collaborative): its id on the relay, who owns
+ * it, its key (the contents travel sealed with it), the version this phone has, the contents at that
+ * version ([baseJson]: what both sides started from when two change it at once), the playlist's
+ * [Playlist.updatedAt] when it was last in step, and the people in it as last told.
+ */
+@Entity(
+    tableName = "collab_links",
+    foreignKeys = [ForeignKey(entity = Playlist::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["collabId"], unique = true)],
+)
+data class CollabLink(
+    @PrimaryKey val playlistId: Long,
+    val collabId: String,
+    val ownerId: String,
+    val key: String,
+    val rev: Long = 0,
+    val baseJson: String? = null,
+    val syncedAt: Long = 0,
+    val membersJson: String = "[]",
+)
+
+/** A shared playlist deleted here, still to be told to the relay (the owner ends it; a member leaves). */
+@Entity(tableName = "collab_leaves")
+data class CollabLeave(
+    @PrimaryKey val collabId: String,
+    val ownerId: String,
+)
+
 /** Albums the user saved to "Fixados". Keyed by [AlbumKey.normalized]. */
 @Entity(tableName = "album_pins")
 data class AlbumPin(

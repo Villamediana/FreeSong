@@ -23,7 +23,7 @@ import { ASSET_LINKS, PAGE_CSP, page as linkPage, target as linkTarget } from '.
 import { Computers } from './computers.js';
 import { Passes } from './pass.js';
 
-export const VERSION = '1.12.0';
+export const VERSION = '1.13.0';
 /** O nome público do servidor: é pra ele que o "Abrir no FreeSong" da página de um link aponta. */
 const PUBLIC_HOST = process.env.PUBLIC_HOST || 'freesong.simplyonegoal.com';
 const JSON_LIMIT = 64 * 1024;
@@ -44,6 +44,12 @@ const VAULT_BODY_LIMIT = 6 * 1024 * 1024;
 const VAULT_DATA_MAX = 4 * 1024 * 1024;
 // O que toca agora (uma música e o ponto dela, cifrados): pequeno.
 const NOW_DATA_MAX = 4096;
+/** Playlist colaborativa (cifrada no celular): até 5000 músicas; corpo do PUT em base64. */
+export const COLLAB_DATA_MAX = 2 * 1024 * 1024;
+const COLLAB_BODY_LIMIT = 3 * 1024 * 1024;
+/** Playlists colaborativas que uma pessoa pode ter criado, e gente em cada uma (fora o dono). */
+export const MAX_COLLABS = 50;
+export const MAX_COLLAB_MEMBERS = 20;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 /** Entrega que o celular do amigo não buscou nesse tempo é apagada. */
 export const DELIVERY_TTL_MS = 14 * 24 * 3600_000;
@@ -159,6 +165,8 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
     jamRejects: new Limiter(10, MINUTE, clock), // por pessoa: jam devolvida pelo WebSocket quando passou do teto
     vaultPuts: new Limiter(120, HOUR, clock), // por pessoa: cofre gravado (vários celulares sincronizando)
     nowPuts: new Limiter(600, HOUR, clock), // por pessoa: o que toca agora (cada música, pausa ou pulo)
+    collabWrites: new Limiter(600, HOUR, clock), // por pessoa: playlist colaborativa criada ou mudada
+    collabInvites: new Limiter(60, HOUR, clock), // por pessoa: amigos convidados pra uma playlist
     links: new Limiter(30, MINUTE, clock), // por IP: códigos novos pra ligar um computador
     linkPolls: new Limiter(120, MINUTE, clock), // por IP: o computador perguntando se o celular já leu
   };
@@ -901,6 +909,118 @@ export function createRelay({ dataDir = resolve('data'), clock = Date.now, log =
   });
 
   // O que chegou enquanto o app estava fechado (some depois do ack).
+  // ---------------------------------------------------------------- playlists colaborativas
+  // Quem cria (o dono) convida amigos; todos mexem nas músicas; só o dono convida, tira alguém,
+  // ou apaga. O conteúdo (nome e músicas) chega cifrado do celular; aqui é guardado com a versão
+  // (PUT com baseRev: quem estava atrás recebe 409 e junta as mudanças antes de gravar de novo).
+
+  const collabView = (c, withData = false) => {
+    const owner = store.user(c.owner_id);
+    return {
+      id: c.id,
+      owner: owner ? publicProfile(owner) : null,
+      members: store.collabMemberIds(c.id).map((id) => store.user(id)).filter(Boolean).map(publicProfile),
+      rev: c.rev,
+      updatedAt: c.updated_at,
+      ...(withData ? { data: Buffer.from(c.data).toString('base64') } : {}),
+    };
+  };
+
+  function collabData(b) {
+    if (typeof b.data !== 'string' || !BASE64.test(b.data)) throw new HttpError(400, 'bad_collab');
+    const data = Buffer.from(b.data, 'base64');
+    if (data.length > COLLAB_DATA_MAX) throw new HttpError(413, 'too_large');
+    if (data.length < 28) throw new HttpError(400, 'bad_collab'); // nem um cabeçalho de cifra cabe
+    return data;
+  }
+
+  /** Todos da playlist (o dono e os membros, todos os aparelhos deles) ficam sabendo. */
+  function collabChanged(c, event) {
+    for (const id of new Set([c.owner_id, ...store.collabMemberIds(c.id)])) emit(id, event);
+  }
+
+  function collabOrThrow(id, me) {
+    const c = store.inCollab(id, me.id);
+    if (!c) throw new HttpError(404, 'no_collab');
+    return c;
+  }
+
+  route('GET', /^\/v1\/collabs$/, (req) => {
+    const me = auth(req, { computer: true });
+    return { collabs: store.collabsOf(me.id).map((c) => collabView(c)) };
+  });
+
+  route('POST', /^\/v1\/collabs$/, async (req) => {
+    const me = auth(req);
+    if (!limits.collabWrites.take(me.id)) throw new HttpError(429, 'slow_down');
+    if (store.collabsOwned(me.id) >= MAX_COLLABS) throw new HttpError(429, 'too_many_collabs');
+    const data = collabData(await json(req, COLLAB_BODY_LIMIT));
+    const r = store.createCollab(me.id, data, clock());
+    return { status: 201, body: { id: r.id, rev: r.rev } };
+  });
+
+  route('GET', /^\/v1\/collabs\/(c[a-z0-9]{8,32})$/, (req, url, [id]) => {
+    const me = auth(req, { computer: true });
+    return collabView(collabOrThrow(id, me), true);
+  });
+
+  route('PUT', /^\/v1\/collabs\/(c[a-z0-9]{8,32})$/, async (req, url, [id]) => {
+    const me = auth(req);
+    if (!limits.collabWrites.take(me.id)) throw new HttpError(429, 'slow_down');
+    const c = collabOrThrow(id, me);
+    const b = await json(req, COLLAB_BODY_LIMIT);
+    if (!Number.isInteger(b.baseRev) || b.baseRev < 1) throw new HttpError(400, 'bad_collab');
+    const data = collabData(b);
+    const r = store.putCollab(id, b.baseRev, data, clock());
+    if (r.gone) throw new HttpError(404, 'no_collab');
+    if (r.stale) throw new HttpError(409, 'stale', { rev: r.rev });
+    collabChanged(c, { t: 'collab', id, rev: r.rev });
+    return { rev: r.rev };
+  });
+
+  // O dono convida um amigo: ele entra e recebe na conversa o convite com o nome e a chave.
+  route('POST', /^\/v1\/collabs\/(c[a-z0-9]{8,32})\/members$/, async (req, url, [id]) => {
+    const me = auth(req);
+    const c = store.collab(id);
+    if (!c) throw new HttpError(404, 'no_collab');
+    if (c.owner_id !== me.id) throw new HttpError(403, 'not_owner');
+    const b = await json(req);
+    const to = conversationWith(me, b.user);
+    if (typeof b.key !== 'string' || b.key.length > 128 || !BASE64.test(b.key)) throw new HttpError(400, 'bad_collab');
+    const name = cleanMessage(b.name);
+    if (!name || name.length > 200) throw new HttpError(400, 'bad_collab');
+    const members = store.collabMemberIds(id);
+    if (!members.includes(to) && members.length >= MAX_COLLAB_MEMBERS) throw new HttpError(429, 'collab_full');
+    const invite = deliver(me, to, 'collab', { collab: { id, name, key: b.key } }, limits.collabInvites);
+    if (store.addCollabMember(id, to, clock())) collabChanged(c, { t: 'collab', id, rev: c.rev, members: true });
+    return { status: 201, body: { invite } };
+  });
+
+  // O dono tira alguém, ou a pessoa sai: ela fica com a sua cópia, como playlist só dela.
+  route('DELETE', /^\/v1\/collabs\/(c[a-z0-9]{8,32})\/members\/([a-z0-9]+)$/, (req, url, [id, user]) => {
+    const me = auth(req);
+    const c = store.collab(id);
+    if (!c) return { ok: true };
+    if (me.id !== c.owner_id && me.id !== user) throw new HttpError(403, 'not_owner');
+    if (store.removeCollabMember(id, user)) {
+      emit(user, { t: 'collab.gone', id });
+      collabChanged(c, { t: 'collab', id, rev: c.rev, members: true });
+    }
+    return { ok: true };
+  });
+
+  // O dono apaga: cada membro fica com a sua cópia.
+  route('DELETE', /^\/v1\/collabs\/(c[a-z0-9]{8,32})$/, (req, url, [id]) => {
+    const me = auth(req);
+    const c = store.collab(id);
+    if (!c) return { ok: true };
+    if (c.owner_id !== me.id) throw new HttpError(403, 'not_owner');
+    const everyone = new Set([c.owner_id, ...store.collabMemberIds(id)]);
+    store.deleteCollab(id);
+    for (const uid of everyone) emit(uid, { t: 'collab.gone', id });
+    return { ok: true };
+  });
+
   route('GET', /^\/v1\/mailbox$/, (req) => {
     const me = auth(req);
     const items = store.deliveries(me.id, 200);

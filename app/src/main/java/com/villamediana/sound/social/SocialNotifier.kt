@@ -53,6 +53,7 @@ object SocialNotifier {
         val (title, text) = when {
             d.kind == "text" && d.text != null -> from.name to d.text
             d.kind == "voice" && voice != null -> from.name to context.getString(R.string.social_notif_voice, clock(voice.ms))
+            d.kind == "collab" && d.collab != null -> from.name to context.getString(R.string.collab_note_in, d.collab.name)
             d.kind == "playlist" && d.playlist != null -> context.getString(R.string.social_notif_playlist_title, from.name) to
                 d.playlist.name + " · " + com.villamediana.sound.ui.components.songCount(context.resources, d.playlist.tracks.size)
             song != null -> context.getString(R.string.social_notif_song_title, from.name) to
@@ -127,6 +128,7 @@ class SocialWorker(appContext: Context, params: WorkerParameters) : CoroutineWor
         val stamp = File(applicationContext.filesDir, "social-vault-checked")
         if (System.currentTimeMillis() - stamp.lastModified() >= VAULT_EVERY_MS) {
             runCatching { hub.vault.sync() }
+            runCatching { hub.collabs.syncAll() }
             runCatching { stamp.writeText(""); stamp.setLastModified(System.currentTimeMillis()) }
         }
         val page = hub.refreshFriends() ?: return Result.success()
