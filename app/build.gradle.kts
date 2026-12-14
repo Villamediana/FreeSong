@@ -182,6 +182,9 @@ dependencies {
     implementation(libs.serialization.json)
     implementation(libs.newpipe.extractor)
     implementation(libs.code.scanner)
+    // Sending to a TV (Chromecast / Google TV): the Default Media Receiver, nothing of ours on the TV.
+    implementation(libs.cast.framework)
+    implementation(libs.mediarouter)
     // LiteRT (TensorFlow Lite) for Basic Pitch, the 200 KB model that hears the notes of a song (chords).
 
     testImplementation(libs.junit)

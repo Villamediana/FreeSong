@@ -1,5 +1,7 @@
 package com.villamediana.sound.ui.player
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Headset
 import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Tv
+import com.villamediana.sound.cast.TvRoute
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,6 +96,16 @@ internal fun OutputSheet(track: Track?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val outputs = rememberOutputs()
     val volume = rememberMediaVolume()
+    // TVs on the home network, looked for only while the sheet is open (not in a jam).
+    val tv = SoundApplication.graph.tv
+    val inJam = SoundApplication.graph.social.jam.jam.collectAsStateWithLifecycle().value != null
+    DisposableEffect(tv) {
+        tv.discover(true)
+        onDispose { tv.discover(false) }
+    }
+    val tvs by tv.routes.collectAsStateWithLifecycle()
+    val onTv by tv.connected.collectAsStateWithLifecycle()
+    val connecting by tv.connecting.collectAsStateWithLifecycle()
     SoundSheet(onDismissRequest = onDismiss) {
         if (track != null) {
             val cover = rememberSongCover(track)
@@ -105,9 +119,14 @@ internal fun OutputSheet(track: Track?, onDismiss: () -> Unit) {
             outputs = outputs,
             volume = volume,
             onPick = { option ->
+                if (onTv != null) tv.backToPhone()
                 SoundApplication.graph.outputChoice.prefer(Outputs.preference(option, outputs.options, outputs.systemDefault))
             },
             onConnect = { OutputRoutes.openBluetooth(context) },
+            tvs = if (inJam) emptyList() else tvs,
+            onTv = onTv,
+            connecting = connecting,
+            onPickTv = { route -> if (route.name != onTv) tv.connect(route.id) },
         )
     }
 }
@@ -146,6 +165,12 @@ internal fun OutputContent(
     onPick: (Outputs.Option) -> Unit,
     onConnect: () -> Unit,
     modifier: Modifier = Modifier,
+    tvs: List<TvRoute> = emptyList(),
+    /** The TV playing now (its name). */
+    onTv: String? = null,
+    /** The TV being connected to (its route id). */
+    connecting: String? = null,
+    onPickTv: (TvRoute) -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp)) {
         if (volume != null) {
@@ -159,7 +184,12 @@ internal fun OutputContent(
             modifier = Modifier.padding(horizontal = Dimens.Gutter).padding(bottom = 6.dp),
         )
         outputs.options.forEach { option ->
-            OutputRow(option, selected = option.id == outputs.current?.id, onClick = { onPick(option) })
+            OutputRow(option, selected = onTv == null && option.id == outputs.current?.id, onClick = { onPick(option) })
+        }
+        // The TV playing shows even before the search finds it again.
+        val shown = if (onTv != null && tvs.none { it.name == onTv }) listOf(TvRoute("", onTv)) + tvs else tvs
+        shown.forEach { route ->
+            TvRow(route, selected = route.name == onTv, connecting = route.id == connecting, onClick = { onPickTv(route) })
         }
         ConnectRow(onConnect)
     }
@@ -271,6 +301,36 @@ private fun OutputRow(option: Outputs.Option, selected: Boolean, onClick: () -> 
                 modifier = Modifier.size(22.dp * check),
             )
         }
+    }
+}
+
+/** A TV on the home network: the song goes there (Chromecast / Google TV). */
+@Composable
+private fun TvRow(route: TvRoute, selected: Boolean, connecting: Boolean, onClick: () -> Unit) {
+    val chip by animateColorAsState(if (selected) SoundColors.AccentSoft else SoundColors.Text.copy(alpha = 0.07f), tween(220), label = "tvchip")
+    val tint by animateColorAsState(if (selected) SoundColors.Accent else SoundColors.TextMuted, tween(220), label = "tvtint")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = Dimens.Gutter, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(chip), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Tv, null, tint = tint, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(route.name, style = MaterialTheme.typography.titleMedium, color = if (selected) SoundColors.Accent else SoundColors.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                stringResource(if (connecting) R.string.tv_connecting else R.string.tv_kind),
+                style = MaterialTheme.typography.bodySmall,
+                color = SoundColors.TextMuted,
+                maxLines = 1,
+            )
+        }
+        if (selected) Icon(Icons.Rounded.Check, null, tint = SoundColors.Accent, modifier = Modifier.size(22.dp))
     }
 }
 

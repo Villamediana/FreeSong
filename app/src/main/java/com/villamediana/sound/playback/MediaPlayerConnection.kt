@@ -82,6 +82,22 @@ class MediaPlayerConnection(
     /** The jam, when there is one: the app's commands go to it instead of straight to the player. */
     @Volatile var gate: PlaybackGate? = null
 
+    /**
+     * Playing on a TV ([com.villamediana.sound.cast.TvCast]): this phone's player waits paused on the
+     * same song, and what the TV says (playing, where, its name) shows instead.
+     */
+    data class Remote(val name: String, val playing: Boolean, val positionMs: Long, val durationMs: Long)
+
+    @Volatile private var remote: Remote? = null
+
+    fun showRemote(show: Remote?) {
+        main.launch {
+            remote = show
+            refresh()
+            show?.let { _position.value = it.positionMs } ?: emitPosition()
+        }
+    }
+
     private var controller: MediaController? = null
     private var connecting: ListenableFuture<MediaController>? = null
     private val pending = ArrayDeque<(MediaController) -> Unit>()
@@ -255,11 +271,12 @@ class MediaPlayerConnection(
         if (missing.isNotEmpty()) fetch(missing)
 
         val current = track(c.currentMediaItem)
-        val duration = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current?.durationMs ?: 0L
+        val tv = remote
+        val duration = tv?.durationMs?.takeIf { it > 0 } ?: c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: current?.durationMs ?: 0L
         _state.value = PlaybackState(
             current = current,
-            isPlaying = c.isPlaying,
-            isBuffering = c.playbackState == Player.STATE_BUFFERING && c.playWhenReady,
+            isPlaying = tv?.playing ?: c.isPlaying,
+            isBuffering = tv == null && c.playbackState == Player.STATE_BUFFERING && c.playWhenReady,
             durationMs = duration,
             shuffle = shuffle,
             repeat = c.repeatMode.toRepeatMode(),
@@ -268,7 +285,7 @@ class MediaPlayerConnection(
             source = source,
             smart = smart,
             suggested = suggested,
-            outputName = outputName,
+            outputName = tv?.name ?: outputName,
             error = error,
         )
     }
@@ -287,6 +304,7 @@ class MediaPlayerConnection(
     }
 
     private fun emitPosition() {
+        remote?.let { _position.value = it.positionMs; return }
         _position.value = controller?.currentPosition?.coerceAtLeast(0) ?: 0L
     }
 
@@ -401,6 +419,8 @@ class MediaPlayerConnection(
         putLongArray(SessionProtocol.ARG_IDS, tracks.map { it.id }.toLongArray())
         putInt(SessionProtocol.ARG_START, start)
         putBoolean(SessionProtocol.ARG_CONTINUE, continueCurrent)
+        // On a TV: the list waits here, paused, and the TV plays it.
+        if (remote != null) putBoolean(SessionProtocol.ARG_AUTOPLAY, false)
         putInt(SessionProtocol.ARG_SHUFFLE, shuffle)
         putBoolean(SessionProtocol.ARG_SMART, smart)
         SessionProtocol.putSource(this, source)
