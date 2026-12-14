@@ -106,6 +106,9 @@ internal fun OutputSheet(track: Track?, onDismiss: () -> Unit) {
     val tvs by tv.routes.collectAsStateWithLifecycle()
     val onTv by tv.connected.collectAsStateWithLifecycle()
     val connecting by tv.connecting.collectAsStateWithLifecycle()
+    val tvVolume by tv.volume.collectAsStateWithLifecycle()
+    // On a TV the bar moves the TV's volume (the phone's would change nothing you hear).
+    val shownVolume = if (onTv != null) tvVolume?.let { v -> MediaVolume((v * TV_VOLUME_STEPS).roundToInt(), TV_VOLUME_STEPS) { tv.setVolume(it.toDouble() / TV_VOLUME_STEPS) } } else volume
     SoundSheet(onDismissRequest = onDismiss) {
         if (track != null) {
             val cover = rememberSongCover(track)
@@ -117,7 +120,7 @@ internal fun OutputSheet(track: Track?, onDismiss: () -> Unit) {
         }
         OutputContent(
             outputs = outputs,
-            volume = volume,
+            volume = shownVolume,
             onPick = { option ->
                 if (onTv != null) tv.backToPhone()
                 SoundApplication.graph.outputChoice.prefer(Outputs.preference(option, outputs.options, outputs.systemDefault))
@@ -377,3 +380,6 @@ internal fun outputIcon(kind: Outputs.Kind): ImageVector = when (kind) {
 }
 
 private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+
+/** The TV's volume as steps of the bar (a TV's own remote moves it in about these). */
+private const val TV_VOLUME_STEPS = 20

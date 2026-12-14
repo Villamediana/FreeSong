@@ -41,14 +41,16 @@ class RecapFacts(
 
     /**
      * Loads what is known and learns the rest of [year]'s most heard artists (once at a time), only
-     * while [year]'s retrospective is shown: out of its season this does nothing.
+     * while [year]'s retrospective is shown: out of its season it only loads what is known.
      */
     fun warm(year: Int) {
-        if (Recaps.yearShown(clock()) != year) return
         if (job?.isActive == true) return
+        // Out of its season the story still opens with what is on the phone; only nothing is asked.
+        val inSeason = Recaps.yearShown(clock()) == year
         job = scope.launch {
             refresh()
             _loaded.value = true
+            if (!inSeason) return@launch
             val artists = runCatching { topArtists(year) }.getOrDefault(emptyList())
             if (artists.isEmpty()) return@launch
             val pairs = artists.map { key(it) to it }
