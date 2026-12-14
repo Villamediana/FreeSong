@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_releases">Lançamentos</string>
+    <string name="releases_notif_song">Música nova de %1$s</string>
+    <string name="releases_notif_album">Álbum novo de %1$s</string>
+    <string name="releases_notif_many_title">Lançamentos dos seus artistas</string>
+    <string name="releases_notif_more">e mais %1$d</string>
+    <string name="settings_releases">Lançamentos dos seus artistas</string>
+    <string name="settings_releases_sub">Avisa quando sai música ou álbum novo de quem você mais ouve.</string>
+</resources>
