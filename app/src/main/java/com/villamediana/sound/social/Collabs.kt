@@ -185,14 +185,17 @@ class CollabSync(
         val byId = mine.associateBy { it.id }
         for (link in dao.all()) {
             val info = byId[link.collabId]
-            when {
-                info == null -> lock.withLock { unlink(link) }
-                info.rev != link.rev || link.baseJson == null -> pull(link.collabId)
-                else -> lock.withLock { dao.link(link.playlistId)?.let { dao.put(it.copy(membersJson = peopleJson(info))) } }
+            // One playlist that goes wrong doesn't hold the others.
+            quietly {
+                when {
+                    info == null -> lock.withLock { unlink(link) }
+                    info.rev != link.rev || link.baseJson == null -> pull(link.collabId)
+                    else -> lock.withLock { dao.link(link.playlistId)?.let { dao.put(it.copy(membersJson = peopleJson(info))) } }
+                }
             }
         }
         // Changed here while offline.
-        for (link in dao.all()) push(link.playlistId)
+        for (link in dao.all()) quietly { push(link.playlistId) }
     }
 
     /** The relay said [collabId] changed (or its people did). */
@@ -309,6 +312,11 @@ class CollabSync(
                 if (e.status in 400..499) pending(remove = invite.id)
             } catch (e: IOException) {
                 return
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // An invite that can't be read (a bad key): it won't get better, and it mustn't hold the others.
+                pending(remove = invite.id)
             }
         }
     }
@@ -360,9 +368,12 @@ class CollabSync(
     private suspend fun quietly(block: suspend () -> Unit) {
         try {
             block()
-        } catch (e: IOException) {
-            // Offline or the relay said no: the next check tries again.
-        } catch (e: IllegalStateException) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline, the relay said no, or something odd in a playlist (a bad key from an invite):
+            // the next check tries again, and the app goes on.
+            android.util.Log.w("CollabSync", "collab step failed", e)
         }
     }
 

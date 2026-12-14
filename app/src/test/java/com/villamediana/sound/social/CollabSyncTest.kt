@@ -141,4 +141,21 @@ class CollabSyncTest {
         assertNotNull(bia.library.playlistWithSongs(hers))
         assertEquals(listOf(id(1)), bia.songs(hers))
     }
+
+    @Test
+    fun anInviteThatCantBeRead_isDropped_andTheOthersStillCome() = runBlocking {
+        val ana = Phone("ana3")
+        val bia = Phone("bia3")
+        friends(ana, bia)
+        val good = ana.library.createPlaylistFrom("Boa", null, listOf(song(1)))
+        assertTrue(ana.collabs.invite(good, listOf(bia.me)).isSuccess)
+        val invite = bia.api.mailbox().deliveries.last { it.kind == "collab" }.collab!!
+        // A broken key (not even base64): the invite is dropped, nothing breaks.
+        bia.collabs.invited(invite.copy(key = "%%%"))
+        bia.collabs.syncAll()
+        assertNull(bia.db.collabs().byCollab(invite.id))
+        // The good one joins.
+        bia.collabs.invited(invite)
+        assertNotNull(bia.db.collabs().byCollab(invite.id))
+    }
 }
