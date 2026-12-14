@@ -50,6 +50,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val year = com.villamediana.sound.stats.Recaps.yearShown(System.currentTimeMillis())
             ?: return@run kotlinx.coroutines.flow.MutableStateFlow<com.villamediana.sound.ui.recap.RecapTeaser?>(null)
         val span = com.villamediana.sound.stats.Recaps.span(year)
+        // The story's artists (genres, countries) learn themselves while the card waits.
+        graph.recapFacts.warm(year)
         combine(library.playEventsSince(span.first), library.onlinePlaysSince(span.first), library.tracks) { local, online, tracks ->
             // The app left open into January 2nd: the retrospective is gone with the next listen.
             if (com.villamediana.sound.stats.Recaps.yearShown(System.currentTimeMillis()) != year) return@combine null

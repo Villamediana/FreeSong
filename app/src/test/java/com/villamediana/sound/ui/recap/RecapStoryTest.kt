@@ -106,6 +106,19 @@ class RecapStoryTest {
             topDayHours = listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 35, 50, 40, 25, 30, 45, 55, 60, 50, 40, 35, 30, 20, 10).map { it * 60_000L },
             covers = songs.map { RecapCover(it.cover, it.title) } +
                 listOf("Azul", "Sina", "Lanterna", "Flor", "Mar", "Sol", "Chão", "Vento", "Rio", "Lua", "Céu", "Areia").map { RecapCover(null, it) },
+            contrast = com.villamediana.sound.stats.RecapContrast(
+                com.villamediana.sound.stats.RecapGenreSide("MPB", 0.42f, songs[1]),
+                com.villamediana.sound.stats.RecapGenreSide("Metal", 0.09f, RecapSong("m1", "Chop Suey!", "System of a Down", null, plays = 31, listenedMs = 6_000_000)),
+            ),
+            countries = listOf(
+                "BR" to listOf("Djavan", "Tribalistas"), "US" to listOf("System of a Down"), "PT" to listOf("Ana Moura"),
+                "KR" to listOf("BTS"), "AR" to listOf("Soda Stereo"), "JM" to listOf("Bob Marley"), "GB" to listOf("Coldplay"),
+                "FR" to listOf("Daft Punk"), "JP" to listOf("Joe Hisaishi"),
+            ).mapIndexed { i, (code, names) -> com.villamediana.sound.stats.RecapCountry(code, 100_000_000L - i * 9_000_000L, names) },
+            hostage = com.villamediana.sound.stats.RecapHostage(
+                RecapSong("h1", "Vapor Barato", "O Rappa", null, plays = 64, listenedMs = 14_000_000), 23, java.time.LocalDate.of(2026, 3, 14),
+            ),
+            persona = com.villamediana.sound.stats.RecapPersona(com.villamediana.sound.stats.RecapPersonaType.NIGHT, explorer = 0.35f, night = 0.72f, energy = 0.4f, percent = 46),
         )
     }
 
@@ -146,6 +159,10 @@ class RecapStoryTest {
             RecapChapter.MONTHS to "Julho",
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",
+            RecapChapter.CONTRAST to "Metal",
+            RecapChapter.PASSPORT to "BRASIL",
+            RecapChapter.HOSTAGE to "23 vezes num único dia",
+            RecapChapter.PERSONA to "Criatura",
             RecapChapter.ARTIST to "Djavan",
             RecapChapter.ARTISTS to "Tribalistas",
             RecapChapter.SONGS to "Garota de Ipanema",
@@ -165,6 +182,12 @@ class RecapStoryTest {
                 org.junit.Assert.assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText("Oceano", substring = true)).fetchSemanticsNodes().isEmpty())
             }
             shot("recap-${i + 1}-${c.name.lowercase()}")
+            // The new chapters mid-way too: the plane flying, the halves swapping, the letters arriving, the card turning.
+            val mid = mapOf(RecapChapter.CONTRAST to 5.8f, RecapChapter.PASSPORT to 3.2f, RecapChapter.HOSTAGE to 2.6f, RecapChapter.PERSONA to 3.4f)[c]
+            if (mid != null && shots) {
+                compose.runOnIdle { state.t = mid }
+                shot("recap-${i + 1}-${c.name.lowercase()}-mid")
+            }
         }
     }
 

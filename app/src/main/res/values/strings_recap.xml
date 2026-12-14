@@ -94,4 +94,43 @@
     <string name="recap_entry_cta">Ver agora</string>
     <string name="recap_thanks">Obrigado por estar\ncom a gente em %1$d</string>
     <string name="recap_thanks_next">Que %1$d venha com ainda mais música.</string>
+    <!-- Capítulos novos: contradição, passaporte, sequestro, personalidade -->
+    <string name="recap_contrast_label">Sua maior contradição</string>
+    <string name="recap_contrast_share">%1$d%% do que você ouviu</string>
+    <string name="recap_contrast_line">De %1$s a %2$s, sem pedir licença.</string>
+    <string name="recap_passport_label">Seu passaporte musical</string>
+    <plurals name="recap_passport_countries">
+        <item quantity="one">%d país</item>
+        <item quantity="other">%d países</item>
+    </plurals>
+    <string name="recap_passport_line">Sem sair do lugar, sua música rodou o mundo.</string>
+    <string name="recap_hostage_label">A música que te sequestrou</string>
+    <plurals name="recap_hostage_times">
+        <item quantity="one">%d vez num único dia</item>
+        <item quantity="other">%d vezes num único dia</item>
+    </plurals>
+    <string name="recap_hostage_line">Ela simplesmente não te deixou ir embora.</string>
+    <string name="recap_persona_label">Sua personalidade musical</string>
+    <string name="recap_persona_explorer">Alma Exploradora</string>
+    <string name="recap_persona_explorer_line">%1$d artistas diferentes. Você nunca para de procurar.</string>
+    <string name="recap_persona_loyal">Coração Fiel</string>
+    <string name="recap_persona_loyal_line">%1$d%% do seu tempo foi com %2$s. Fidelidade é com você.</string>
+    <string name="recap_persona_night">Criatura da Noite</string>
+    <string name="recap_persona_night_line">%1$d%% da sua música tocou depois das 20h.</string>
+    <string name="recap_persona_early">Sol da Manhã</string>
+    <string name="recap_persona_early_line">%1$d%% da sua música tocou antes do meio-dia.</string>
+    <string name="recap_persona_energy">Energia Pura</string>
+    <string name="recap_persona_energy_line">Seu ano foi no volume máximo, sem meio-termo.</string>
+    <string name="recap_persona_calm">Alma Serena</string>
+    <string name="recap_persona_calm_line">Sua trilha é de quem sabe desacelerar.</string>
+    <string name="recap_persona_eclectic">Mente Eclética</string>
+    <string name="recap_persona_eclectic_line">%1$d estilos diferentes e nenhum preconceito.</string>
+    <string name="recap_persona_repeat">Modo Repeat</string>
+    <string name="recap_persona_repeat_line">Quando uma música te pega, ela não te solta.</string>
+    <string name="recap_trait_repeat">Repetição</string>
+    <string name="recap_trait_discovery">Descoberta</string>
+    <string name="recap_trait_day">Dia</string>
+    <string name="recap_trait_night">Noite</string>
+    <string name="recap_trait_calm">Calmaria</string>
+    <string name="recap_trait_intense">Intensidade</string>
 </resources>

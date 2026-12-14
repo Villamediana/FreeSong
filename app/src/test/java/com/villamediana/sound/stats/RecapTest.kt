@@ -212,6 +212,87 @@ class RecapTest {
         assertEquals(60_000L * 3 + 700_000L + 5_000L, r.listenedMs)
     }
 
+    @Test fun theContradictionIsTheTwoGenresFurthestApartAndNeverPlaysTheSongOfTheYear() {
+        val online = buildList {
+            // MPB is the year (and its #1); metal and jazz a real part; pop right next to MPB.
+            repeat(12) { add(online("mpb1", "Oceano", "Djavan", at(2026, 3, 1, 10))) }
+            repeat(6) { add(online("mpb2", "Trem-Bala", "Ana Vilela", at(2026, 3, 2, 10))) }
+            repeat(4) { add(online("metal", "Chop Suey!", "System of a Down", at(2026, 4, 2, 10))) }
+            repeat(3) { add(online("pop", "Levitating", "Dua Lipa", at(2026, 5, 2, 10))) }
+            // Too little to count.
+            add(online("kids", "Galinha", "Galinha Pintadinha", at(2026, 5, 3, 10)))
+        }
+        val genres = mapOf("Djavan" to "MPB", "Ana Vilela" to "MPB", "System of a Down" to "Metal", "Dua Lipa" to "Pop", "Galinha Pintadinha" to "Infantil")
+        val r = Recaps.build(2026, emptyList(), emptyMap(), online, zone, genreOf = { genres[it] })
+        val c = r.contrast!!
+        assertEquals("MPB", c.a.genre)
+        assertEquals("Metal", c.b.genre)
+        // MPB's song is the #2: the #1 waits for its own chapter.
+        assertEquals("mpb2", c.a.song?.key)
+        assertEquals("metal", c.b.song?.key)
+        assertEquals(18f / 26f, c.a.share, 0.001f)
+        // Neighbours only (MPB and pop): no contradiction.
+        val near = Recaps.build(2026, emptyList(), emptyMap(), online.filter { it.videoId != "metal" }, zone, genreOf = { genres[it] })
+        assertNull(near.contrast)
+    }
+
+    @Test fun thePassportCountsTheCountriesOfTheArtistsHeard() {
+        val online = listOf(
+            online("a", "A", "Djavan", at(2026, 3, 1, 10), ms = 600_000),
+            online("b", "B", "Tribalistas", at(2026, 3, 1, 11), ms = 300_000),
+            online("c", "C", "BTS", at(2026, 3, 1, 12), ms = 400_000),
+            online("d", "D", "Unknown Band", at(2026, 3, 1, 13), ms = 900_000),
+        )
+        val where = mapOf("Djavan" to "BR", "Tribalistas" to "br", "BTS" to "KR")
+        val r = Recaps.build(2026, emptyList(), emptyMap(), online, zone, countryOf = { where[it] })
+        assertEquals(listOf("BR", "KR"), r.countries.map { it.code })
+        assertEquals(900_000L, r.countries[0].listenedMs)
+        assertEquals(listOf("Djavan", "Tribalistas"), r.countries[0].artists)
+    }
+
+    @Test fun theSongThatKidnappedYouIsTheMostRepeatedInOneDayButNeverTheSongOfTheYear() {
+        val online = buildList {
+            // The #1: many plays, but spread one a day.
+            repeat(30) { add(online("top", "Top", "X", at(2026, 3, 1 + it % 28, 10))) }
+            // Seven times on March 14th.
+            repeat(7) { add(online("loop", "Loop", "Y", at(2026, 3, 14, 10 + it))) }
+            // Four times on another day.
+            repeat(4) { add(online("other", "Other", "Z", at(2026, 4, 2, 10 + it))) }
+        }
+        val r = Recaps.build(2026, emptyList(), emptyMap(), online, zone)
+        assertEquals("top", r.topSongs.first().key)
+        val h = r.hostage!!
+        assertEquals("loop", h.song.key)
+        assertEquals(7, h.dayPlays)
+        assertEquals(java.time.LocalDate.of(2026, 3, 14), h.day)
+        // Twice in a day kidnaps nobody.
+        val calm = Recaps.build(2026, emptyList(), emptyMap(), online.filter { it.videoId == "top" } + listOf(online("x", "X", "W", at(2026, 5, 1, 10)), online("x", "X", "W", at(2026, 5, 1, 11))), zone)
+        assertNull(calm.hostage)
+    }
+
+    @Test fun thePersonalityFollowsWhatTheYearShowsMost() {
+        // Every play a new song, in the afternoon.
+        val explorer = (0 until 40).map { online("s$it", "S$it", "Artist $it", at(2026, 3, 1 + it % 20, 15)) }
+        val r = Recaps.build(2026, emptyList(), emptyMap(), explorer, zone)
+        assertEquals(RecapPersonaType.EXPLORER, r.persona?.type)
+        assertEquals(40, r.persona!!.count)
+        assertEquals(0f, r.persona!!.night, 0.001f)
+        // The same, late at night: the night says more.
+        val night = (0 until 40).map { online("s$it", "S$it", "Artist $it", at(2026, 3, 1 + it % 20, 23)) }
+        val n = Recaps.build(2026, emptyList(), emptyMap(), night, zone).persona!!
+        assertEquals(RecapPersonaType.NIGHT, n.type)
+        assertEquals(100, n.percent)
+        assertEquals(1f, n.night, 0.001f)
+        // One artist all day long, in the afternoon.
+        val loyal = (0 until 40).map { online("l${it % 20}", "L", "Djavan", at(2026, 3, 1 + it % 20, 15)) }
+        val p = Recaps.build(2026, emptyList(), emptyMap(), loyal, zone).persona!!
+        assertEquals(RecapPersonaType.LOYAL, p.type)
+        assertEquals(100, p.percent)
+        assertEquals("Djavan", p.name)
+        // Too little to say anything.
+        assertNull(Recaps.build(2026, emptyList(), emptyMap(), night.take(5), zone).persona)
+    }
+
     @Test fun allTimeTakesTheWholeHistory() {
         val online = listOf(
             online("old", "Antiga", "X", at(2019, 3, 1, 10)),

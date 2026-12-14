@@ -26,6 +26,10 @@ class RecapStoryPlanTest {
         firstAt = 1L,
         topDay = java.time.LocalDate.of(2026, 5, 2),
         topDayMs = 2 * 3_600_000L,
+        contrast = RecapContrast(RecapGenreSide("MPB", 0.5f, song(3)), RecapGenreSide("Metal", 0.1f, song(4))),
+        countries = listOf(RecapCountry("BR", 2_000, listOf("Artist 1")), RecapCountry("KR", 1_000, listOf("Artist 2"))),
+        hostage = RecapHostage(song(5), 6, java.time.LocalDate.of(2026, 5, 2)),
+        persona = RecapPersona(RecapPersonaType.NIGHT, 0.4f, 0.8f, 0.5f, percent = 60),
     )
 
     @Test
@@ -35,7 +39,10 @@ class RecapStoryPlanTest {
 
     @Test
     fun aChapterWithNothingToTellIsLeftOut() {
-        val thin = full.copy(topGenre = null, favoriteHour = null, firstSong = null, months = List(12) { if (it == 2) 5L else 0L }, topSongs = listOf(song(1)), topArtists = listOf(artist(1)), topDay = null)
+        val thin = full.copy(
+            topGenre = null, favoriteHour = null, firstSong = null, months = List(12) { if (it == 2) 5L else 0L }, topSongs = listOf(song(1)), topArtists = listOf(artist(1)), topDay = null,
+            contrast = null, countries = full.countries.take(1), hostage = null, persona = null,
+        )
         assertEquals(
             listOf(RecapChapter.INTRO, RecapChapter.TIME, RecapChapter.ARTIST, RecapChapter.SONG, RecapChapter.OUTRO),
             RecapStoryPlan.chapters(thin),
@@ -49,7 +56,7 @@ class RecapStoryPlanTest {
         val chapters = RecapStoryPlan.chapters(full)
         val song = chapters.indexOf(RecapChapter.SONG)
         assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, 0))
-        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, song - 1))
+        assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, song - 1))
         assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, song))
         assertEquals(song(1), RecapStoryPlan.soundtrack(full, chapters, chapters.lastIndex))
         // The first song's chapter doesn't change the music: the #2 goes on.
@@ -64,8 +71,8 @@ class RecapStoryPlanTest {
     fun theCountdownComesBeforeTheSongOfTheYearWhichIsTheLastBeforeTheEnd() {
         val chapters = RecapStoryPlan.chapters(full)
         assertEquals(listOf(RecapChapter.SONGS, RecapChapter.SONG, RecapChapter.OUTRO), chapters.takeLast(3))
-        // The countdown still plays the artist's song: the #1 waits for its reveal.
-        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, chapters.indexOf(RecapChapter.SONGS)))
+        // The countdown still plays the song before it: the #1 waits for its reveal.
+        assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, chapters.indexOf(RecapChapter.SONGS)))
     }
 
     @Test
@@ -81,15 +88,34 @@ class RecapStoryPlanTest {
         val artist = chapters.indexOf(RecapChapter.ARTIST)
         val crown = chapters.indexOf(RecapChapter.SONG)
         val theirs = RecapSong("a1", "Their Song", "Artist 1", null, plays = 7, listenedMs = 1_000)
-        val r = full.copy(artistSongs = listOf(theirs))
-        assertEquals(song(2), RecapStoryPlan.soundtrack(r, chapters, artist - 1))
+        val r = full.copy(artistSongs = listOf(theirs), hostage = null, persona = null)
+        val chaptersR = RecapStoryPlan.chapters(r)
+        assertEquals(song(4), RecapStoryPlan.soundtrack(r, chapters, artist - 1))
         assertEquals(theirs, RecapStoryPlan.soundtrack(r, chapters, artist))
-        assertEquals(theirs, RecapStoryPlan.soundtrack(r, chapters, crown - 1))
+        assertEquals(theirs, RecapStoryPlan.soundtrack(r, chaptersR, chaptersR.indexOf(RecapChapter.SONG) - 1))
         assertEquals(song(1), RecapStoryPlan.soundtrack(r, chapters, crown))
         // Their most played is the #1: it waits, their next one plays instead.
         val next = theirs.copy(key = "a2")
         assertEquals(next, RecapStoryPlan.soundtrack(full.copy(artistSongs = listOf(song(1), next)), chapters, artist))
-        assertEquals(song(2), RecapStoryPlan.soundtrack(full.copy(artistSongs = listOf(song(1))), chapters, artist))
+        assertEquals(song(4), RecapStoryPlan.soundtrack(full.copy(artistSongs = listOf(song(1))), chapters, artist))
+    }
+
+    @Test
+    fun theContradictionPlaysABitOfEachSideThenTheKidnapperTakesOver() {
+        val chapters = RecapStoryPlan.chapters(full)
+        val contrast = chapters.indexOf(RecapChapter.CONTRAST)
+        assertEquals(listOf(RecapChapter.GENRE, RecapChapter.CONTRAST, RecapChapter.PASSPORT, RecapChapter.ARTIST), chapters.subList(contrast - 1, contrast + 3))
+        assertEquals(song(2), RecapStoryPlan.soundtrack(full, chapters, contrast - 1))
+        assertEquals(song(3), RecapStoryPlan.soundtrack(full, chapters, contrast, 1f))
+        assertEquals(song(4), RecapStoryPlan.soundtrack(full, chapters, contrast, RecapStoryPlan.CONTRAST_SWITCH))
+        // The second side stays on through the passport.
+        assertEquals(song(4), RecapStoryPlan.soundtrack(full, chapters, contrast + 1))
+        val hostage = chapters.indexOf(RecapChapter.HOSTAGE)
+        assertEquals(listOf(RecapChapter.ARTISTS, RecapChapter.HOSTAGE, RecapChapter.PERSONA, RecapChapter.SONGS), chapters.subList(hostage - 1, hostage + 3))
+        assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, hostage))
+        assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, hostage + 1))
+        // One country alone is no trip.
+        assertEquals(false, RecapChapter.PASSPORT in RecapStoryPlan.chapters(full.copy(countries = full.countries.take(1))))
     }
 
     @Test

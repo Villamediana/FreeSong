@@ -565,6 +565,10 @@ private fun Scene(chapter: RecapChapter, r: Recap, t: Float, clock: Float, glow:
         RecapChapter.MONTHS -> MonthsScene(r, t, clock, glow)
         RecapChapter.RHYTHM -> RhythmScene(r, t, clock)
         RecapChapter.GENRE -> GenreScene(r, t, clock)
+        RecapChapter.CONTRAST -> ContrastScene(r, t, clock, glow)
+        RecapChapter.PASSPORT -> PassportScene(r, t, clock, glow)
+        RecapChapter.HOSTAGE -> HostageScene(r, t, clock, glow)
+        RecapChapter.PERSONA -> PersonaScene(r, t, clock, glow)
         RecapChapter.ARTIST -> ArtistScene(r, t, clock, glow)
         RecapChapter.ARTISTS -> ArtistsScene(r, t)
         RecapChapter.SONG -> SongScene(r, t, clock, glow, clip)
@@ -581,6 +585,12 @@ private fun glowFor(chapter: RecapChapter?, accent: Color, artist: Color, song: 
     RecapChapter.MONTHS -> Glow(hueShift(accent, 110f), hueShift(accent, 160f), hueShift(accent, 60f, value = 0.6f))
     RecapChapter.RHYTHM -> Glow(Color(0xFF2B3A8F), Color(0xFF5B2C8F), Color(0xFF14204F))
     RecapChapter.GENRE -> Glow(hueShift(accent, -70f), hueShift(accent, 25f), hueShift(accent, -130f, value = 0.6f))
+    // Two lights far apart on the wheel: a warm one, a cold one.
+    RecapChapter.CONTRAST -> Glow(Color(0xFFE8564F), Color(0xFF3F7BFF), Color(0xFF2A1440))
+    // A night flight: deep blue, the pins in turquoise.
+    RecapChapter.PASSPORT -> Glow(Color(0xFF1E4C9A), Color(0xFF39D2C0), Color(0xFF0D1838))
+    RecapChapter.HOSTAGE -> Glow(Color(0xFFC4283E), Color(0xFF6E1634), Color(0xFF2A0A14))
+    RecapChapter.PERSONA -> Glow(hueShift(accent, 260f), hueShift(accent, 320f), hueShift(accent, 200f, value = 0.55f))
     RecapChapter.ARTIST -> Glow(artist, hueShift(artist, 40f), hueShift(artist, -40f, value = 0.55f))
     RecapChapter.ARTISTS -> Glow(hueShift(artist, 20f, value = 0.65f), hueShift(accent, 0f), hueShift(artist, -60f, value = 0.55f))
     RecapChapter.SONG -> Glow(song, hueShift(song, -40f), hueShift(song, 50f, value = 0.55f))

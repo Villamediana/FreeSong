@@ -81,29 +81,29 @@ import kotlin.math.sin
 internal val LocalStoryUnit = compositionLocalOf { 3.9.dp }
 
 @Composable
-private fun u(percent: Float): Dp = LocalStoryUnit.current * percent
+internal fun u(percent: Float): Dp = LocalStoryUnit.current * percent
 
 @Composable
-private fun usp(percent: Float): TextUnit = with(LocalDensity.current) { (LocalStoryUnit.current * percent).toSp() }
+internal fun usp(percent: Float): TextUnit = with(LocalDensity.current) { (LocalStoryUnit.current * percent).toSp() }
 
 @Composable
 internal fun ProvideStoryUnit(width: Dp, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalStoryUnit provides width / 100f, content = content)
 }
 
-private val Huge = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Black, letterSpacing = (-0.04).em, lineHeight = 1.0.em)
-private val Big = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.025).em, lineHeight = 1.05.em)
-private val Lead = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.005).em, lineHeight = 1.25.em)
-private val Small = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.SemiBold, letterSpacing = 0.14.em)
+internal val Huge = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.Black, letterSpacing = (-0.04).em, lineHeight = 1.0.em)
+internal val Big = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.025).em, lineHeight = 1.05.em)
+internal val Lead = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.005).em, lineHeight = 1.25.em)
+internal val Small = TextStyle(fontFamily = Outfit, fontWeight = FontWeight.SemiBold, letterSpacing = 0.14.em)
 
 /** A scene's frame: the content centered, clear of the bar on top. */
 @Composable
-private fun Stage(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Stage(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxSize().padding(top = 96.dp, bottom = 40.dp).padding(horizontal = u(7f)), contentAlignment = Alignment.Center) { content() }
 }
 
 @Composable
-private fun Caps(text: String, t: Float, start: Float, color: Color = StoryMuted) {
+internal fun Caps(text: String, t: Float, start: Float, color: Color = StoryMuted) {
     Text(text.uppercase(Locale.getDefault()), style = Small.copy(fontSize = usp(3.3f)), color = color, textAlign = TextAlign.Center, modifier = Modifier.rise(t, start, 0.6f, 14.dp))
 }
 
