@@ -421,7 +421,7 @@ export class Store {
   }
 
   collabMemberIds(id) {
-    return this.st('SELECT user_id FROM collab_members WHERE collab_id = ? ORDER BY added_at, user_id').all(id).map((r) => r.user_id);
+    return this.st('SELECT user_id FROM collab_members WHERE collab_id = ? ORDER BY added_at, rowid').all(id).map((r) => r.user_id);
   }
 
   /** O dono ou um membro: quem pode ver e mexer. */
