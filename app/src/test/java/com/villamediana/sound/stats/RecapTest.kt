@@ -270,29 +270,6 @@ class RecapTest {
         assertNull(calm.hostage)
     }
 
-    @Test fun thePersonalityFollowsWhatTheYearShowsMost() {
-        // Every play a new song, in the afternoon.
-        val explorer = (0 until 40).map { online("s$it", "S$it", "Artist $it", at(2026, 3, 1 + it % 20, 15)) }
-        val r = Recaps.build(2026, emptyList(), emptyMap(), explorer, zone)
-        assertEquals(RecapPersonaType.EXPLORER, r.persona?.type)
-        assertEquals(40, r.persona!!.count)
-        assertEquals(0f, r.persona!!.night, 0.001f)
-        // The same, late at night: the night says more.
-        val night = (0 until 40).map { online("s$it", "S$it", "Artist $it", at(2026, 3, 1 + it % 20, 23)) }
-        val n = Recaps.build(2026, emptyList(), emptyMap(), night, zone).persona!!
-        assertEquals(RecapPersonaType.NIGHT, n.type)
-        assertEquals(100, n.percent)
-        assertEquals(1f, n.night, 0.001f)
-        // One artist all day long, in the afternoon.
-        val loyal = (0 until 40).map { online("l${it % 20}", "L", "Djavan", at(2026, 3, 1 + it % 20, 15)) }
-        val p = Recaps.build(2026, emptyList(), emptyMap(), loyal, zone).persona!!
-        assertEquals(RecapPersonaType.LOYAL, p.type)
-        assertEquals(100, p.percent)
-        assertEquals("Djavan", p.name)
-        // Too little to say anything.
-        assertNull(Recaps.build(2026, emptyList(), emptyMap(), night.take(5), zone).persona)
-    }
-
     @Test fun allTimeTakesTheWholeHistory() {
         val online = listOf(
             online("old", "Antiga", "X", at(2019, 3, 1, 10)),

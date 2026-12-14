@@ -41,24 +41,6 @@ data class RecapCountry(val code: String, val listenedMs: Long, val artists: Lis
 /** The song played the most times in a single day (never the song of the year: that one is the finale). */
 data class RecapHostage(val song: RecapSong, val dayPlays: Int, val day: LocalDate)
 
-/** The listener as their year tells it. */
-enum class RecapPersonaType { EXPLORER, LOYAL, NIGHT, EARLY, ENERGY, CALM, ECLECTIC, REPEAT }
-
-/**
- * The personality: its [type], and where the listener sits on three scales, 0..1 — [explorer]
- * (always the same songs → always new ones), [night] (day → night), [energy] (calm → intense).
- * [percent], [count] and [name] are the numbers its line tells.
- */
-data class RecapPersona(
-    val type: RecapPersonaType,
-    val explorer: Float,
-    val night: Float,
-    val energy: Float,
-    val percent: Int = 0,
-    val count: Int = 0,
-    val name: String = "",
-)
-
 data class Recap(
     /** The year it sums up. */
     val year: Int,
@@ -97,7 +79,6 @@ data class Recap(
     val countries: List<RecapCountry> = emptyList(),
     /** The song repeated the most in one day. */
     val hostage: RecapHostage? = null,
-    val persona: RecapPersona? = null,
 ) {
     val empty: Boolean get() = listenedMs <= 0L
 }
@@ -346,17 +327,6 @@ object Recaps {
             .filter { it.third.value >= HOSTAGE_MIN }
             .maxWithOrNull(compareBy<Triple<String, Acc, Map.Entry<LocalDate, Int>>> { it.third.value }.thenBy { it.second.plays })
             ?.let { (key, a, day) -> RecapHostage(song(key, a), day.value, day.key) }
-        val persona = persona(
-            plays = plays,
-            songs = songs.values.count { it.plays > 0 },
-            artists = artists.values.count { it.plays > 0 },
-            total = total,
-            hours = hours,
-            top = topArtists.firstOrNull(),
-            topSongPlays = ranked.firstOrNull()?.plays ?: 0,
-            hostagePlays = hostage?.dayPlays ?: 0,
-            families = genres.entries.mapNotNull { (g, n) -> com.villamediana.sound.smart.Genres.family(g)?.let { it to n } },
-        )
 
         return Recap(
             year = year,
@@ -383,7 +353,6 @@ object Recaps {
             contrast = contrast,
             countries = countries,
             hostage = hostage,
-            persona = persona,
         )
     }
 
@@ -456,66 +425,7 @@ object Recaps {
         return 6
     }
 
-    private val ENERGETIC = setOf(
-        com.villamediana.sound.smart.GenreFamily.ROCK, com.villamediana.sound.smart.GenreFamily.ELECTRONIC,
-        com.villamediana.sound.smart.GenreFamily.HIPHOP, com.villamediana.sound.smart.GenreFamily.LATIN,
-        com.villamediana.sound.smart.GenreFamily.POP,
-    )
 
-    /** It takes this many plays for a personality to say anything. */
-    const val PERSONA_MIN_PLAYS = 20
-
-    /**
-     * The listener's personality: the trait the year shows the most, each scored 0..1 from the plays
-     * — new songs over repeats, one artist's share, the night's or the morning's share, intense or
-     * calm genres, how many genre families, one song over and over.
-     */
-    internal fun persona(
-        plays: Int,
-        songs: Int,
-        artists: Int,
-        total: Long,
-        hours: LongArray,
-        top: RecapArtist?,
-        topSongPlays: Int,
-        hostagePlays: Int,
-        families: List<Pair<com.villamediana.sound.smart.GenreFamily, Int>>,
-    ): RecapPersona? {
-        if (plays < PERSONA_MIN_PLAYS || total <= 0L) return null
-        val explorer = clamp01((songs.toFloat() / plays - 0.12f) / 0.5f)
-        val night = (hours.slice(20..23).sum() + hours.slice(0..4).sum()).toFloat() / total
-        val morning = hours.slice(5..11).sum().toFloat() / total
-        val knownPlays = families.sumOf { it.second }
-        val energy = if (knownPlays < 5) 0.5f else families.filter { it.first in ENERGETIC }.sumOf { it.second }.toFloat() / knownPlays
-        val loyal = (top?.listenedMs ?: 0L).toFloat() / total
-        val spread = if (knownPlays == 0) 0 else families.groupBy({ it.first }, { it.second }).count { (_, n) -> n.sum().toFloat() / knownPlays >= 0.05f }
-        val repeat = maxOf(topSongPlays.toFloat() / plays * 7f, (hostagePlays - 2) / 10f)
-        val scores = linkedMapOf(
-            RecapPersonaType.EXPLORER to explorer * 0.95f,
-            RecapPersonaType.LOYAL to loyal * 2.2f,
-            RecapPersonaType.NIGHT to night * 1.6f,
-            RecapPersonaType.EARLY to morning * 1.7f,
-            RecapPersonaType.ENERGY to (if (knownPlays < 5) 0f else (energy - 0.5f) * 1.9f),
-            RecapPersonaType.CALM to (if (knownPlays < 5) 0f else (0.5f - energy) * 1.9f),
-            RecapPersonaType.ECLECTIC to (spread - 2) / 4f,
-            RecapPersonaType.REPEAT to repeat,
-        )
-        val type = scores.maxBy { it.value }.key
-        val pct = when (type) {
-            RecapPersonaType.LOYAL -> (loyal * 100).toInt()
-            RecapPersonaType.NIGHT -> (night * 100).toInt()
-            RecapPersonaType.EARLY -> (morning * 100).toInt()
-            else -> 0
-        }
-        val count = when (type) {
-            RecapPersonaType.EXPLORER -> artists
-            RecapPersonaType.ECLECTIC -> spread
-            else -> 0
-        }
-        return RecapPersona(type, explorer, clamp01(night * 1.8f), clamp01(energy), pct, count, if (type == RecapPersonaType.LOYAL) top?.name.orEmpty() else "")
-    }
-
-    private fun clamp01(x: Float) = x.coerceIn(0f, 1f)
 
     /** The most consecutive days in [days]. */
     internal fun longestRun(days: Set<LocalDate>): Int {

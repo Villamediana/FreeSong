@@ -29,7 +29,6 @@ class RecapStoryPlanTest {
         contrast = RecapContrast(RecapGenreSide("MPB", 0.5f, song(3)), RecapGenreSide("Metal", 0.1f, song(4))),
         countries = listOf(RecapCountry("BR", 2_000, listOf("Artist 1")), RecapCountry("KR", 1_000, listOf("Artist 2"))),
         hostage = RecapHostage(song(5), 6, java.time.LocalDate.of(2026, 5, 2)),
-        persona = RecapPersona(RecapPersonaType.NIGHT, 0.4f, 0.8f, 0.5f, percent = 60),
     )
 
     @Test
@@ -41,7 +40,7 @@ class RecapStoryPlanTest {
     fun aChapterWithNothingToTellIsLeftOut() {
         val thin = full.copy(
             topGenre = null, favoriteHour = null, firstSong = null, months = List(12) { if (it == 2) 5L else 0L }, topSongs = listOf(song(1)), topArtists = listOf(artist(1)), topDay = null,
-            contrast = null, countries = full.countries.take(1), hostage = null, persona = null,
+            contrast = null, countries = full.countries.take(1), hostage = null,
         )
         assertEquals(
             listOf(RecapChapter.INTRO, RecapChapter.TIME, RecapChapter.ARTIST, RecapChapter.SONG, RecapChapter.OUTRO),
@@ -88,7 +87,7 @@ class RecapStoryPlanTest {
         val artist = chapters.indexOf(RecapChapter.ARTIST)
         val crown = chapters.indexOf(RecapChapter.SONG)
         val theirs = RecapSong("a1", "Their Song", "Artist 1", null, plays = 7, listenedMs = 1_000)
-        val r = full.copy(artistSongs = listOf(theirs), hostage = null, persona = null)
+        val r = full.copy(artistSongs = listOf(theirs), hostage = null)
         val chaptersR = RecapStoryPlan.chapters(r)
         assertEquals(song(4), RecapStoryPlan.soundtrack(r, chapters, artist - 1))
         assertEquals(theirs, RecapStoryPlan.soundtrack(r, chapters, artist))
@@ -111,7 +110,7 @@ class RecapStoryPlanTest {
         // The second side stays on through the passport.
         assertEquals(song(4), RecapStoryPlan.soundtrack(full, chapters, contrast + 1))
         val hostage = chapters.indexOf(RecapChapter.HOSTAGE)
-        assertEquals(listOf(RecapChapter.ARTISTS, RecapChapter.HOSTAGE, RecapChapter.PERSONA, RecapChapter.SONGS), chapters.subList(hostage - 1, hostage + 3))
+        assertEquals(listOf(RecapChapter.ARTISTS, RecapChapter.HOSTAGE, RecapChapter.SONGS), chapters.subList(hostage - 1, hostage + 2))
         assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, hostage))
         assertEquals(song(5), RecapStoryPlan.soundtrack(full, chapters, hostage + 1))
         // One country alone is no trip.

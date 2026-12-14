@@ -118,7 +118,6 @@ class RecapStoryTest {
             hostage = com.villamediana.sound.stats.RecapHostage(
                 RecapSong("h1", "Vapor Barato", "O Rappa", null, plays = 64, listenedMs = 14_000_000), 23, java.time.LocalDate.of(2026, 3, 14),
             ),
-            persona = com.villamediana.sound.stats.RecapPersona(com.villamediana.sound.stats.RecapPersonaType.NIGHT, explorer = 0.35f, night = 0.72f, energy = 0.4f, percent = 46),
         )
     }
 
@@ -160,9 +159,8 @@ class RecapStoryTest {
             RecapChapter.RHYTHM to "noite",
             RecapChapter.GENRE to "MPB",
             RecapChapter.CONTRAST to "Metal",
-            RecapChapter.PASSPORT to "BRASIL",
+            RecapChapter.PASSPORT to "9 países",
             RecapChapter.HOSTAGE to "23 vezes num único dia",
-            RecapChapter.PERSONA to "Criatura",
             RecapChapter.ARTIST to "Djavan",
             RecapChapter.ARTISTS to "Tribalistas",
             RecapChapter.SONGS to "Garota de Ipanema",
@@ -183,10 +181,14 @@ class RecapStoryTest {
             }
             shot("recap-${i + 1}-${c.name.lowercase()}")
             // The new chapters mid-way too: the plane flying, the halves swapping, the letters arriving, the card turning.
-            val mid = mapOf(RecapChapter.CONTRAST to 5.8f, RecapChapter.PASSPORT to 3.2f, RecapChapter.HOSTAGE to 2.6f, RecapChapter.PERSONA to 3.4f)[c]
-            if (mid != null && shots) {
-                compose.runOnIdle { state.t = mid }
-                shot("recap-${i + 1}-${c.name.lowercase()}-mid")
+            val mids = mapOf(
+                RecapChapter.CONTRAST to listOf(2.5f, 6.5f),
+                RecapChapter.PASSPORT to listOf(0.9f, 2.4f, 3.6f, 14.6f),
+                RecapChapter.HOSTAGE to listOf(3.0f),
+            )[c].orEmpty()
+            if (shots) mids.forEachIndexed { m, at ->
+                compose.runOnIdle { state.t = at }
+                shot("recap-${i + 1}-${c.name.lowercase()}-mid$m")
             }
         }
     }

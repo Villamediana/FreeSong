@@ -94,11 +94,12 @@
     <string name="recap_entry_cta">Watch now</string>
     <string name="recap_thanks">Thanks for being\nwith us in %1$d</string>
     <string name="recap_thanks_next">Here\'s to even more music in %1$d.</string>
-    <!-- Capítulos novos: contradição, passaporte, sequestro, personalidade -->
+    <!-- Capítulos novos: contradição, passaporte, sequestro -->
     <string name="recap_contrast_label">Your biggest contradiction</string>
     <string name="recap_contrast_share">%1$d%% of what you heard</string>
     <string name="recap_contrast_line">From %1$s to %2$s, no apologies.</string>
     <string name="recap_passport_label">Your music passport</string>
+    <string name="recap_passport_title">Fasten your seatbelts</string>
     <plurals name="recap_passport_countries">
         <item quantity="one">%d country</item>
         <item quantity="other">%d countries</item>
@@ -110,27 +111,4 @@
         <item quantity="other">%d times in a single day</item>
     </plurals>
     <string name="recap_hostage_line">It just wouldn\'t let you go.</string>
-    <string name="recap_persona_label">Your music personality</string>
-    <string name="recap_persona_explorer">Explorer Soul</string>
-    <string name="recap_persona_explorer_line">%1$d different artists. You never stop looking.</string>
-    <string name="recap_persona_loyal">Loyal Heart</string>
-    <string name="recap_persona_loyal_line">%1$d%% of your time went to %2$s. Loyalty is your thing.</string>
-    <string name="recap_persona_night">Night Creature</string>
-    <string name="recap_persona_night_line">%1$d%% of your music played after 8 pm.</string>
-    <string name="recap_persona_early">Morning Sun</string>
-    <string name="recap_persona_early_line">%1$d%% of your music played before noon.</string>
-    <string name="recap_persona_energy">Pure Energy</string>
-    <string name="recap_persona_energy_line">Your year ran at full volume, no middle ground.</string>
-    <string name="recap_persona_calm">Serene Soul</string>
-    <string name="recap_persona_calm_line">Your soundtrack knows how to slow down.</string>
-    <string name="recap_persona_eclectic">Eclectic Mind</string>
-    <string name="recap_persona_eclectic_line">%1$d different styles and zero prejudice.</string>
-    <string name="recap_persona_repeat">Repeat Mode</string>
-    <string name="recap_persona_repeat_line">When a song gets you, it doesn\'t let go.</string>
-    <string name="recap_trait_repeat">Repeat</string>
-    <string name="recap_trait_discovery">Discovery</string>
-    <string name="recap_trait_day">Day</string>
-    <string name="recap_trait_night">Night</string>
-    <string name="recap_trait_calm">Calm</string>
-    <string name="recap_trait_intense">Intensity</string>
 </resources>

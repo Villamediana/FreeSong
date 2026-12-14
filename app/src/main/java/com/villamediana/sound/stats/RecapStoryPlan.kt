@@ -13,11 +13,10 @@ enum class RecapChapter(val seconds: Float) {
     RHYTHM(9f),
     GENRE(6.5f),
     CONTRAST(11f),
-    PASSPORT(11.5f),
+    PASSPORT(18f),
     ARTIST(10f),
     ARTISTS(8f),
     HOSTAGE(10f),
-    PERSONA(10.5f),
     SONGS(8.5f),
     SONG(12f),
     OUTRO(0f),
@@ -55,9 +54,8 @@ object RecapStoryPlan {
         if (r.countries.size >= PASSPORT_MIN) add(RecapChapter.PASSPORT)
         if (r.topArtists.isNotEmpty()) add(RecapChapter.ARTIST)
         if (r.topArtists.size >= 2) add(RecapChapter.ARTISTS)
-        // The song that wouldn't let go, then who the year says the listener is, then the countdown.
+        // The song that wouldn't let go, then the countdown.
         if (r.hostage != null) add(RecapChapter.HOSTAGE)
-        if (r.persona != null) add(RecapChapter.PERSONA)
         // The countdown first (#5 to #2), the song of the year last: the climax.
         if (r.topSongs.size >= 2) add(RecapChapter.SONGS)
         if (r.topSongs.isNotEmpty()) add(RecapChapter.SONG)
