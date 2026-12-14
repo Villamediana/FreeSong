@@ -24,9 +24,6 @@ object RecapPictures {
     /** Where the chapter's film or picture goes; those of earlier shares are deleted first. */
     fun fresh(cacheDir: File, year: Int, chapter: RecapChapter, extension: String): File = File(clear(cacheDir), name(year, chapter, extension))
 
-    /** Where the film of the whole story goes; those of earlier shares are deleted first. */
-    fun whole(cacheDir: File, year: Int): File = File(clear(cacheDir), "$PREFIX$year.mp4")
-
     /** Deletes the files of earlier shares (before a set of pictures, which [save] then keeps together). */
     fun clear(cacheDir: File): File = dir(cacheDir).also { d -> d.listFiles { f -> f.name.startsWith(PREFIX) }?.forEach { it.delete() } }
 

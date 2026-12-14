@@ -910,6 +910,29 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /**
+     * The song playing goes on, without a pause, as the start of a radio ([src]): everything after it
+     * leaves and songs like it come ([maybeExtend], the queue now a smart one). The retrospective's
+     * last song keeps playing this way when the story closes on silence.
+     */
+    private fun radioHere(src: PlaySource?) {
+        val current = player.currentMediaItemIndex
+        if (current == C.INDEX_UNSET) return
+        shuffleJob?.cancel()
+        extendJob?.cancel()
+        val order = playOrder()
+        val at = order.playIndexOf(current)
+        val doomed = (at + 1 until order.size).map(order::timelineIndexOf).filter { it in 0 until player.mediaItemCount }.sorted()
+        doomed.asReversed().forEach { player.removeMediaItem(it) }
+        mood = com.villamediana.sound.smart.QueueMood()
+        handMark = null
+        moodAnswered = 0
+        previewTriedAtCount = -1
+        applyExternalContext(src, isSmart = true)
+        maybeExtend()
+        scheduleSave()
+    }
+
     /** Takes the app's suggestions out of what comes next (the song playing stays, whatever it is). */
     private fun dropSuggestions() {
         val current = player.currentMediaItemIndex
@@ -1568,6 +1591,10 @@ class PlaybackService : MediaLibraryService() {
                     retune()
                 }
                 SessionProtocol.FADE_OUT -> ramp.to(0f, args.getLong(SessionProtocol.ARG_FADE_MS, 800L))
+                SessionProtocol.RADIO_HERE -> {
+                    val src = SessionProtocol.getSource(args)
+                    return serialized { radioHere(src) }
+                }
                 SessionProtocol.SEEK_BLEND -> {
                     if (player.isPlaying) seekBlend.arm(player.currentPosition)
                     player.seekTo(args.getLong(SessionProtocol.ARG_POSITION).coerceAtLeast(0))

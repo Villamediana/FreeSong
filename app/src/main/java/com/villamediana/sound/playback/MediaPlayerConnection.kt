@@ -622,6 +622,11 @@ class MediaPlayerConnection(
         send(SessionProtocol.FADE_OUT, android.os.Bundle().apply { putLong(SessionProtocol.ARG_FADE_MS, ms) })
     }
 
+    override fun radioHere(source: PlaySource) {
+        if (gate != null) return
+        send(SessionProtocol.RADIO_HERE, android.os.Bundle().apply { SessionProtocol.putSource(this, source) })
+    }
+
     override fun stop() = withController { c ->
         c.stop()
         c.clearMediaItems()

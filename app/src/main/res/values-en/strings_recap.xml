@@ -84,7 +84,7 @@
     <string name="recap_share_all">Share</string>
     <string name="recap_share_text">My %1$d recap on FreeSong 🎧</string>
     <string name="recap_share_failed">Couldn\'t make the video right now</string>
-    <string name="recap_film_recording">Recording the video…</string>
+    <string name="recap_film_recording">Getting the video ready…</string>
     <string name="recap_film_cancel">Cancel</string>
     <plurals name="recap_first_again">
         <item quantity="one">and it came back %d more time</item>

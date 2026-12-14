@@ -54,6 +54,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -99,8 +101,8 @@ class StoryState(index: Int = 0, t: Float = 0f) {
      * stays on screen; taps and holds wait for the film to end.
      */
     var filming by mutableStateOf(false)
-    /** The film is of the whole story, from the first chapter to the end (not only this one). */
-    var whole by mutableStateOf(false)
+    /** The film the share button is waiting for ([StoryReel]'s job; null: none): the story holds meanwhile. */
+    var waiting by mutableStateOf<Int?>(null)
     /** The share menu is open (this part or the whole story?): the story holds meanwhile. */
     var picking by mutableStateOf(false)
 
@@ -136,8 +138,8 @@ fun RecapStory(
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                 var last = withFrameNanos { it }
                 while (true) {
-                    if ((state.held || state.shot || state.picking) && !state.filming) {
-                        snapshotFlow { (state.held || state.shot || state.picking) && !state.filming }.first { !it }
+                    if ((state.held || state.shot || state.picking || state.waiting != null) && !state.filming) {
+                        snapshotFlow { (state.held || state.shot || state.picking || state.waiting != null) && !state.filming }.first { !it }
                         last = withFrameNanos { it }
                     }
                     if (settled(chapters, state) && !state.filming) {
@@ -169,36 +171,104 @@ fun RecapStory(
     val camera = remember(pictureLayer) { Camera(pictureLayer) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var filmJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    // The share button asks first: this part, or the whole story.
-    val share: () -> Unit = { if (!state.shot && chapters.isNotEmpty()) state.picking = true }
-    val shareThis: () -> Unit = {
-        state.picking = false
+    // The films, made ahead while the story plays (not in tests, which hold the time, nor without a screen to film).
+    val reelLayer = rememberGraphicsLayer()
+    val reel = if (auto && chapters.isNotEmpty() && android.os.Build.FINGERPRINT != "robolectric") {
+        remember(recap.year, reelLayer) { StoryReel(recap, chapters, Camera(reelLayer)) }
+    } else null
+    if (reel != null) {
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(reel, lifecycle) {
+            // The covers' colors arrive first (the films carry them).
+            kotlinx.coroutines.delay(REEL_DELAY_MS)
+            while (reel.camera.size.width <= 0) withFrameNanos { }
+            val size = reel.camera.size
+            val dir = withContext(Dispatchers.IO) {
+                StoryReel.folder(context.cacheDir, reel.recap, size.width, size.height, java.util.Locale.getDefault().toLanguageTag(), com.villamediana.sound.BuildConfig.VERSION_CODE)
+            }
+            reel.load(dir)
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { reel.run(dir) }
+        }
+    }
+    val caption = androidx.compose.ui.res.stringResource(R.string.recap_share_text, recap.year)
+    // A picture of the chapter (no film on this phone, or tests).
+    val picture: () -> Unit = {
         if (!state.shot && chapters.isNotEmpty()) {
             val chapter = chapters[state.index.coerceIn(0, chapters.lastIndex)]
             state.shot = true
             camera.drawn = 0
-            // A film needs the story's own clock; held still (tests), a picture of the chapter.
-            filmJob = scope.launch {
-                if (auto) filmChapter(context, camera, recap.year, chapter, state) else shareChapter(context, camera, recap.year, chapter, state)
-            }
+            scope.launch { shareChapter(context, camera, recap.year, chapter, state) }
         }
     }
-    val shareWhole: () -> Unit = {
-        state.picking = false
+    // A picture of every chapter, together.
+    val pictures: () -> Unit = {
         if (!state.shot && chapters.isNotEmpty()) {
             state.shot = true
             camera.drawn = 0
-            filmJob = scope.launch {
-                if (auto) filmStory(context, camera, recap.year, chapters, state) else shareStory(context, camera, recap.year, chapters, state)
+            scope.launch { shareStory(context, camera, recap.year, chapters, state) }
+        }
+    }
+    // The film made ahead goes at once; one still being made is waited for (it goes next).
+    val sendFilm: (Int) -> Unit = { job ->
+        val file = reel?.ready?.get(job)
+        if (file != null) {
+            com.villamediana.sound.ui.components.Share.media(context, file, caption)
+        } else if (reel != null) {
+            reel.wanted = job
+            state.waiting = job
+        }
+    }
+    // The share button asks first: this part, or the whole story.
+    val share: () -> Unit = { if (!state.shot && state.waiting == null && chapters.isNotEmpty()) state.picking = true }
+    val shareThis: () -> Unit = {
+        state.picking = false
+        val chapter = chapters.getOrNull(state.index)
+        if (reel != null && !reel.broken && chapter != null && chapter in reel.chapters) sendFilm(chapter.ordinal) else picture()
+    }
+    val shareWhole: () -> Unit = {
+        state.picking = false
+        if (reel != null && !reel.broken) sendFilm(StoryReel.WHOLE) else pictures()
+    }
+    if (reel != null) {
+        LaunchedEffect(reel, state.waiting) {
+            val job = state.waiting ?: return@LaunchedEffect
+            snapshotFlow { reel.ready[job] != null || reel.broken }.first { it }
+            state.waiting = null
+            reel.wanted = null
+            val file = reel.ready[job]
+            when {
+                file != null -> com.villamediana.sound.ui.components.Share.media(context, file, caption)
+                job == StoryReel.WHOLE -> pictures()
+                else -> picture()
             }
         }
     }
+    val stopWaiting: () -> Unit = {
+        state.waiting = null
+        reel?.wanted = null
+    }
+    androidx.activity.compose.BackHandler(enabled = state.waiting != null, onBack = stopWaiting)
     androidx.activity.compose.BackHandler(enabled = state.picking) { state.picking = false }
     val glow = remember(current, accent, artistColor, songColor, firstColor) { glowFor(current, accent, artistColor, songColor, firstColor) }
 
     BoxWithConstraints(modifier.fillMaxSize().background(StoryInk)) {
         ProvideStoryUnit(maxWidth) {
+            // The copy of the story the films are made from: drawn into its layer only, never on screen.
+            if (reel != null) {
+                Box(
+                    Modifier.fillMaxSize().clearAndSetSemantics { }.onSizeChanged { reel.camera.size = it }.drawWithContent {
+                        reel.camera.layer.record { this@drawWithContent.drawContent() }
+                        reel.camera.drawn++
+                    },
+                ) {
+                    if (reel.working != null) {
+                        val reelGlow = glowFor(reel.chapters.getOrNull(reel.state.index), accent, artistColor, songColor, firstColor)
+                        key(reel.take) {
+                            StoryPicture(reel.recap, reel.chapters, reel.state, reelGlow, clip = null, onAgain = {}, onShare = {})
+                        }
+                    }
+                }
+            }
             // What a picture holds: the backdrop, the chapter and the stamp (the bar stays out).
             Box(
                 Modifier.fillMaxSize().onSizeChanged { camera.size = it }.drawWithContent {
@@ -211,45 +281,30 @@ fun RecapStory(
                     }
                 },
             ) {
-                Backdrop(glow, state)
-                // Taps and holds land here, under the scenes (only the last scene's button sits above).
-                Box(
-                    Modifier.fillMaxSize().pointerInput(chapters) {
-                        detectTapGestures(
-                            onPress = {
-                                if (state.filming) return@detectTapGestures
-                                state.held = true
-                                tryAwaitRelease()
-                                state.held = false
-                            },
-                            onLongPress = {},
-                            onTap = { at ->
-                                if (chapters.isEmpty() || state.filming) return@detectTapGestures
-                                if (at.x < size.width * 0.3f) {
-                                    if (state.index > 0) state.go(state.index - 1) else state.t = 0f
-                                } else if (state.index < chapters.lastIndex) {
-                                    state.go(state.index + 1)
-                                }
-                            },
-                        )
-                    },
-                )
-                if (chapters.isEmpty()) {
-                    EmptyScene(state.clock)
-                } else {
-                    AnimatedContent(
-                        targetState = state.index,
-                        transitionSpec = { (fadeIn(tween(420)) + scaleIn(tween(520), initialScale = 1.04f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), targetScale = 0.97f)) },
-                        label = "chapter",
-                    ) { i ->
-                        val chapter = chapters[i]
-                        // The chapter leaving stays as it ended (its clock no longer moves), and so does a picture.
-                        val t = if (i == state.index && (!state.shot || state.filming)) state.t else finished(chapter)
-                        Scene(chapter, recap, t, state.clock, glow, forPicture = state.shot, onAgain = { state.go(0) }, onShare = share, clip = clip.takeIf { !state.shot })
-                    }
+                StoryPicture(recap, chapters, state, glow, clip, onAgain = { state.go(0) }, onShare = share) {
+                    // Taps and holds land here, under the scenes (only the last scene's button sits above).
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(chapters) {
+                            detectTapGestures(
+                                onPress = {
+                                    if (state.filming || state.waiting != null) return@detectTapGestures
+                                    state.held = true
+                                    tryAwaitRelease()
+                                    state.held = false
+                                },
+                                onLongPress = {},
+                                onTap = { at ->
+                                    if (chapters.isEmpty() || state.filming || state.waiting != null) return@detectTapGestures
+                                    if (at.x < size.width * 0.3f) {
+                                        if (state.index > 0) state.go(state.index - 1) else state.t = 0f
+                                    } else if (state.index < chapters.lastIndex) {
+                                        state.go(state.index + 1)
+                                    }
+                                },
+                            )
+                        },
+                    )
                 }
-                // The closing poster carries its own FreeSong mark.
-                if (state.shot && current != RecapChapter.OUTRO) PictureStamp(recap.year)
             }
             if (!state.shot) StoryBar(chapters, state, recap.year, soundOn, canSound, onSound, onShare = share, onClose = onClose)
             ShareMenu(
@@ -259,15 +314,11 @@ fun RecapStory(
                 onWhole = shareWhole,
                 onDismiss = { state.picking = false },
             )
-            if (state.shot && auto) {
-                val c = chapters.getOrNull(state.index)
+            val waiting = state.waiting
+            if (waiting != null && reel != null) {
                 FilmProgress(
-                    progress = when {
-                        !state.filming || c == null -> 0f
-                        state.whole -> filmed(chapters, state)
-                        else -> (state.t / filmSeconds(c)).coerceIn(0f, 1f)
-                    },
-                    onCancel = { filmJob?.cancel() },
+                    progress = if (reel.working == waiting) reel.progress else 0f,
+                    onCancel = stopWaiting,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -276,7 +327,7 @@ fun RecapStory(
 }
 
 /** Where a picture of the story is drawn, and how many times it was drawn since the button was pressed. */
-private class Camera(val layer: GraphicsLayer) {
+internal class Camera(val layer: GraphicsLayer) {
     var drawn = 0
     /** The story's size on screen, in pixels (the film's source). */
     var size = androidx.compose.ui.unit.IntSize.Zero
@@ -284,133 +335,6 @@ private class Camera(val layer: GraphicsLayer) {
 
 /** How long a chapter's film runs: all of it (the last chapter: until it has settled). */
 internal fun filmSeconds(chapter: RecapChapter): Float = if (chapter.advances) chapter.seconds else SETTLE_SECONDS
-
-/**
- * Films [chapter] from its start as the story plays it and hands the MP4 to the share sheet. A phone
- * that can't film (no encoder, a frame that won't draw) shares the picture instead. Leaving the
- * story or cancelling drops the film.
- */
-private suspend fun filmChapter(context: android.content.Context, camera: Camera, year: Int, chapter: RecapChapter, state: StoryState) {
-    val size = camera.size
-    val target = RecapPictures.fresh(context.cacheDir, year, chapter, "mp4")
-    val film = withContext(Dispatchers.Default) { StoryFilm.start(target, size.width, size.height) }
-    if (film == null) return shareChapter(context, camera, year, chapter, state)
-    val seconds = filmSeconds(chapter)
-    var done = false
-    try {
-        state.go(state.index)
-        camera.drawn = 0
-        state.filming = true
-        var lastFrame = 0L
-        var lastTick = 0L
-        while (state.t < seconds && !film.failed) {
-            val gap = withFrameNanos { now ->
-                val gap = if (lastTick == 0L) 0L else now - lastTick
-                lastTick = now
-                if (camera.drawn > 0 && now - lastFrame >= 1_000_000_000L / StoryFilm.FPS - 4_000_000L) {
-                    film.frame { canvas -> drawInto(canvas, camera) }
-                    lastFrame = now
-                }
-                gap
-            }
-            // The screen stopped drawing (the app went away): this film would freeze, so it's dropped.
-            if (gap > 700_000_000L) throw kotlinx.coroutines.CancellationException("story left")
-        }
-        // The last moment, settled.
-        if (!film.failed) film.frame { canvas -> drawInto(canvas, camera) }
-        done = !film.failed
-    } finally {
-        state.filming = false
-        state.shot = false
-        // Back where the chapter ends, a moment before it moves on.
-        if (chapter.advances) state.t = (chapter.seconds - 2f).coerceAtLeast(0f)
-        if (!done) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Default) { film.cancel() }
-    }
-    if (!done) {
-        // The encoder gave up mid-way: the picture still goes.
-        state.shot = true
-        camera.drawn = 0
-        return shareChapter(context, camera, year, chapter, state)
-    }
-    val file = withContext(Dispatchers.Default) { film.finish() }
-    if (file == null) {
-        // The film didn't come out of the encoder: the picture still goes.
-        state.shot = true
-        camera.drawn = 0
-        return shareChapter(context, camera, year, chapter, state)
-    }
-    com.villamediana.sound.ui.components.Share.media(context, file, context.getString(R.string.recap_share_text, year))
-}
-
-/** How much of the whole story's film is done, 0..1. */
-private fun filmed(chapters: List<RecapChapter>, state: StoryState): Float {
-    val total = chapters.sumOf { filmSeconds(it).toDouble() }.toFloat()
-    if (total <= 0f) return 0f
-    val before = chapters.take(state.index).sumOf { filmSeconds(it).toDouble() }.toFloat()
-    val c = chapters.getOrNull(state.index) ?: return 1f
-    return ((before + state.t.coerceAtMost(filmSeconds(c))) / total).coerceIn(0f, 1f)
-}
-
-/**
- * Films the whole story, every chapter from the first to the settled end, into one MP4 for the
- * share sheet (one after the other, as the story tells them). A phone that can't film shares a
- * picture of every chapter instead. Cancelled, the story goes back to where it was.
- */
-private suspend fun filmStory(context: android.content.Context, camera: Camera, year: Int, chapters: List<RecapChapter>, state: StoryState) {
-    val size = camera.size
-    val target = RecapPictures.whole(context.cacheDir, year)
-    val film = withContext(Dispatchers.Default) { StoryFilm.start(target, size.width, size.height, long = true) }
-    if (film == null) return shareStory(context, camera, year, chapters, state)
-    val backTo = state.index
-    val backT = state.t
-    var done = false
-    try {
-        state.go(0)
-        camera.drawn = 0
-        state.whole = true
-        state.filming = true
-        var lastFrame = 0L
-        var lastTick = 0L
-        while (!film.failed) {
-            val c = chapters[state.index]
-            if (state.t >= filmSeconds(c)) {
-                if (state.index == chapters.lastIndex) break
-                state.go(state.index + 1)
-            }
-            val gap = withFrameNanos { now ->
-                val gap = if (lastTick == 0L) 0L else now - lastTick
-                lastTick = now
-                if (camera.drawn > 0 && now - lastFrame >= 1_000_000_000L / StoryFilm.FPS - 4_000_000L) {
-                    film.frame { canvas -> drawInto(canvas, camera) }
-                    lastFrame = now
-                }
-                gap
-            }
-            // The screen stopped drawing (the app went away): this film would freeze, so it's dropped.
-            if (gap > 700_000_000L) throw kotlinx.coroutines.CancellationException("story left")
-        }
-        if (!film.failed) film.frame { canvas -> drawInto(canvas, camera) }
-        done = !film.failed
-    } finally {
-        state.filming = false
-        state.whole = false
-        state.shot = false
-        // Filmed, the story stays at its end; dropped, back where it was.
-        if (!done) {
-            state.index = backTo
-            state.t = backT
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Default) { film.cancel() }
-        }
-    }
-    val file = if (done) withContext(Dispatchers.Default) { film.finish() } else null
-    if (file == null) {
-        // The encoder gave up: the pictures still go.
-        state.shot = true
-        camera.drawn = 0
-        return shareStory(context, camera, year, chapters, state)
-    }
-    com.villamediana.sound.ui.components.Share.media(context, file, context.getString(R.string.recap_share_text, year))
-}
 
 /**
  * A picture of every chapter, finished (see [StoryState.shot]), handed to the share sheet together.
@@ -451,7 +375,7 @@ private suspend fun shareStory(context: android.content.Context, camera: Camera,
 }
 
 /** The story's last drawing (the camera's layer) onto [canvas], at the story's own size. */
-private fun drawInto(canvas: android.graphics.Canvas, camera: Camera) {
+internal fun drawInto(canvas: android.graphics.Canvas, camera: Camera) {
     val size = camera.size
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
         androidx.compose.ui.unit.Density(1f),
@@ -544,6 +468,41 @@ private fun ShareOption(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         }
     }
 }
+
+/** The backdrop, the chapter (fading into the next) and, in a picture or a film, the FreeSong stamp. [under] sits between the backdrop and the scenes. */
+@Composable
+private fun StoryPicture(
+    recap: Recap,
+    chapters: List<RecapChapter>,
+    state: StoryState,
+    glow: Glow,
+    clip: androidx.media3.common.Player?,
+    onAgain: () -> Unit,
+    onShare: () -> Unit,
+    under: @Composable () -> Unit = {},
+) {
+    Backdrop(glow, state)
+    under()
+    if (chapters.isEmpty()) {
+        EmptyScene(state.clock)
+    } else {
+        AnimatedContent(
+            targetState = state.index,
+            transitionSpec = { (fadeIn(tween(420)) + scaleIn(tween(520), initialScale = 1.04f)) togetherWith (fadeOut(tween(260)) + scaleOut(tween(260), targetScale = 0.97f)) },
+            label = "chapter",
+        ) { i ->
+            val chapter = chapters[i]
+            // The chapter leaving stays as it ended (its clock no longer moves), and so does a picture.
+            val t = if (i == state.index && (!state.shot || state.filming)) state.t else finished(chapter)
+            Scene(chapter, recap, t, state.clock, glow, forPicture = state.shot, onAgain = onAgain, onShare = onShare, clip = clip.takeIf { !state.shot })
+        }
+    }
+    // The closing poster carries its own FreeSong mark.
+    if (state.shot && chapters.getOrNull(state.index) != RecapChapter.OUTRO) PictureStamp(recap.year)
+}
+
+/** Before the films start being made: the covers' colors are in by then. */
+private const val REEL_DELAY_MS = 1_500L
 
 /** A chapter's time once everything in it has arrived. */
 private fun finished(chapter: RecapChapter): Float = if (chapter.advances) chapter.seconds else 99f

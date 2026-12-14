@@ -110,9 +110,10 @@ class RecapViewModel(val year: Int) : ViewModel() {
     private class Before(val queue: List<com.villamediana.sound.data.db.Track>, val index: Int, val source: PlaySource?, val positionMs: Long, val smart: Boolean, val playing: Boolean)
 
     /**
-     * Leaving the story takes its songs along, softly: they fade out, then what was on before comes
-     * back where it was (fading in if it was playing), or the player empties when nothing was.
-     * Untouched when the listener put something else on meanwhile.
+     * Leaving the story: when nothing was playing before it, its song keeps playing and goes on as
+     * that song's radio (the listener stops it if they want). When something was, the story's songs
+     * fade out and that comes back where it was. Untouched when the listener put something else on
+     * meanwhile.
      */
     fun leave() {
         if (playing == null) return
@@ -129,6 +130,12 @@ class RecapViewModel(val year: Int) : ViewModel() {
             return
         }
         val wasPlaying = player.state.value.isPlaying
+        val song = player.state.value.current
+        if (wasPlaying && !wasSwitching && (b == null || !b.playing) && song != null) {
+            val title = graph.appContext.getString(R.string.playback_source_radio, song.title)
+            player.radioHere(PlaySource(PlaySource.Type.RADIO, title, song.videoId ?: song.id.toString()))
+            return
+        }
         graph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
             if (wasPlaying) {
                 player.fadeOut(LEAVE_FADE_MS)

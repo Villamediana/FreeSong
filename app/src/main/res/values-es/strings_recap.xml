@@ -84,7 +84,7 @@
     <string name="recap_share_all">Compartir</string>
     <string name="recap_share_text">Mi resumen %1$d en FreeSong 🎧</string>
     <string name="recap_share_failed">No se pudo crear el video ahora</string>
-    <string name="recap_film_recording">Grabando el video…</string>
+    <string name="recap_film_recording">Preparando el video…</string>
     <string name="recap_film_cancel">Cancelar</string>
     <plurals name="recap_first_again">
         <item quantity="one">y volvió %d vez más</item>
