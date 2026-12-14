@@ -174,7 +174,8 @@ fun RecapStory(
     // The films, made ahead while the story plays (not in tests, which hold the time, nor without a screen to film).
     val reelLayer = rememberGraphicsLayer()
     val reel = if (auto && chapters.isNotEmpty() && android.os.Build.FINGERPRINT != "robolectric") {
-        remember(recap.year, reelLayer) { StoryReel(recap, chapters, Camera(reelLayer)) }
+        // A chapter that arrived late (the passport) gets its film too: the reel starts over with it.
+        remember(recap.year, reelLayer, chapters) { StoryReel(recap, chapters, Camera(reelLayer)) }
     } else null
     if (reel != null) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

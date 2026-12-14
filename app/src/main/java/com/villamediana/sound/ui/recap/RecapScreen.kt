@@ -218,9 +218,17 @@ class RecapViewModel(val year: Int) : ViewModel() {
 fun RecapScreen(year: Int, soundtrack: Boolean = true, auto: Boolean = true, story: StoryState = remember { StoryState() }) {
     val vm: RecapViewModel = viewModel(key = "recap:$year") { RecapViewModel(year) }
     val live by vm.recap.collectAsStateWithLifecycle()
-    // Told as it was when it opened: the numbers move while its songs play, the chapters don't.
+    // Told as it was when it opened: the numbers move while its songs play, the chapters don't. Only
+    // what is learned online about the artists (genre, contradiction, passport) still enters, when it
+    // arrives before its chapter: a first opening doesn't miss the passport.
     var recap by remember { mutableStateOf<Recap?>(null) }
     if (recap == null && live != null) recap = live
+    val shownNow = recap
+    val liveNow = live
+    if (shownNow != null && liveNow != null) {
+        val late = RecapStoryPlan.withLate(shownNow, liveNow, story.index)
+        if (late !== shownNow) recap = late
+    }
     val nav = navigator()
     val title = stringResource(R.string.recap_title_year, year)
     var soundOn by rememberSaveable { mutableStateOf(true) }
