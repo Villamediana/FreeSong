@@ -10,6 +10,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.mediarouter.media.MediaRouteSelector
 import androidx.mediarouter.media.MediaRouter
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.CastMediaControlIntent
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
@@ -95,6 +96,23 @@ class TvCast(
     private val _connected = MutableStateFlow<String?>(null)
     /** The TV playing now (its name), or null. */
     val connected: StateFlow<String?> = _connected.asStateFlow()
+
+    private val _volume = MutableStateFlow<Double?>(null)
+    /** The TV's own volume (0..1) while it plays: the volume bar moves it, not the phone's. */
+    val volume: StateFlow<Double?> = _volume.asStateFlow()
+
+    fun setVolume(level: Double) {
+        val s = session ?: return
+        val v = level.coerceIn(0.0, 1.0)
+        _volume.value = v
+        main.launch { runCatching { s.setVolume(v) } }
+    }
+
+    private val volumeListener = object : Cast.Listener() {
+        override fun onVolumeChanged() {
+            session?.let { s -> runCatching { s.volume }.getOrNull()?.let { _volume.value = it } }
+        }
+    }
 
     private val _connecting = MutableStateFlow<String?>(null)
     /** The TV being connected to (its route id). */
@@ -204,6 +222,8 @@ class TvCast(
         session = s
         _connecting.value = null
         _connected.value = s.castDevice?.friendlyName ?: "TV"
+        s.addCastListener(volumeListener)
+        _volume.value = runCatching { s.volume }.getOrNull()
         server?.stop()
         server = LanServer(address, ::serve).start()
         client.registerCallback(statusCallback)
@@ -222,6 +242,8 @@ class TvCast(
     }
 
     private fun detach() {
+        session?.let { runCatching { it.removeCastListener(volumeListener) } }
+        _volume.value = null
         session?.remoteMediaClient?.let {
             it.unregisterCallback(statusCallback)
             it.removeProgressListener(progress)
