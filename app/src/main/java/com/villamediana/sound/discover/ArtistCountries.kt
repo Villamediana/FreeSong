@@ -7,47 +7,60 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 
 /**
- * Where the artists the listener hears come from (the retrospective's passport): asked once per
- * artist of MusicBrainz, the open music encyclopedia, and kept on disk for [KEEP_MS]. One call a
- * second at most, as MusicBrainz asks; the most listened artists first.
+ * Where the artists the listener hears come from (the retrospective's passport): asked of Wikidata,
+ * the open data behind Wikipedia, and kept on disk for [KEEP_MS]. Each name is searched (one short
+ * call each, one after the other), then one query brings the country of every candidate of the batch
+ * at once. Only a candidate that is a music artist counts (it has a MusicBrainz, Spotify, Apple Music
+ * or Discogs id), so a footballer or a first name with the same name is never taken.
  */
 class ArtistCountries(
     private val http: OkHttpClient,
     private val file: File,
-    private val baseUrl: String = "https://musicbrainz.org",
+    private val apiUrl: String = "https://www.wikidata.org/w/api.php",
+    private val sparqlUrl: String = "https://query.wikidata.org/sparql",
     private val clock: () -> Long = System::currentTimeMillis,
     private val gapMs: Long = GAP_MS,
+    private val retryMs: Long = RETRY_MS,
 ) {
-    /** country = "" when MusicBrainz had no such artist, or no country for them (not asked again until it expires). */
+    /** country = "" when Wikidata had no such artist, or no country for them (not asked again until it expires). */
     @Serializable
     private data class Entry(val country: String = "", val at: Long = 0)
 
     @Serializable
-    private data class Area(@SerialName("iso-3166-1-codes") val codes: List<String> = emptyList())
+    private data class Match(val text: String? = null)
 
     @Serializable
-    private data class Alias(val name: String? = null)
+    private data class Hit(val id: String = "", val label: String? = null, val match: Match? = null)
 
     @Serializable
-    private data class MbArtist(
-        val name: String? = null,
-        val score: Int = 0,
-        val country: String? = null,
-        val area: Area? = null,
-        val aliases: List<Alias> = emptyList(),
+    private data class Search(val search: List<Hit> = emptyList())
+
+    @Serializable
+    private data class Value(val value: String = "")
+
+    @Serializable
+    private data class Bindings(val bindings: List<Map<String, Value>> = emptyList())
+
+    @Serializable
+    private data class SparqlResult(val results: Bindings = Bindings())
+
+    /** What Wikidata says of one candidate: whether it is a music artist, and its countries (ISO codes). */
+    internal data class Facts(
+        val music: Boolean = false,
+        val citizenship: List<String> = emptyList(),
+        val born: List<String> = emptyList(),
+        val origin: List<String> = emptyList(),
+        val formed: List<String> = emptyList(),
     )
-
-    @Serializable
-    private data class MbArtists(val artists: List<MbArtist> = emptyList())
 
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val lock = Mutex()
@@ -71,29 +84,32 @@ class ArtistCountries(
 
     /**
      * Looks up up to [max] of [artists] (key → name as written, most listened first) not known yet
-     * or expired. False when MusicBrainz couldn't be asked (offline): the rest waits for next time.
+     * or expired. A refusal is tried again after a pause; false when Wikidata still couldn't be asked
+     * (offline): what was learned is kept and the rest waits for next time.
      */
-    suspend fun learn(artists: List<Pair<String, String>>, max: Int = 6): Boolean = lock.withLock {
+    suspend fun learn(artists: List<Pair<String, String>>, max: Int = 20): Boolean = lock.withLock {
         val now = clock()
         val map = load()
         val missing = artists.filter { (key, _) -> map[key]?.let { now - it.at > KEEP_MS } ?: true }.take(max)
         if (missing.isEmpty()) return@withLock true
         var reached = true
+        // Each name's candidates (music or not: the query says which), most likely first.
+        val searched = ArrayList<Pair<Pair<String, String>, List<String>>>()
         for ((i, pair) in missing.withIndex()) {
-            val (key, name) = pair
             if (i > 0) delay(gapMs)
-            val country = try {
-                lookup(name)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
-            }
-            if (country == null) {
+            val ids = patiently { search(pair.second) }
+            if (ids == null) {
                 reached = false
                 break
             }
-            map[key] = Entry(country, now)
+            searched += pair to ids
+        }
+        val all = searched.flatMap { it.second }.distinct()
+        val facts = if (all.isEmpty()) emptyMap() else patiently { facts(all) }
+        if (facts == null) {
+            reached = false
+        } else {
+            for ((pair, ids) in searched) map[pair.first] = Entry(choose(ids, facts), now)
         }
         withContext(Dispatchers.IO) {
             runCatching {
@@ -104,40 +120,122 @@ class ArtistCountries(
         reached
     }
 
-    /** The artist's country ("" = unknown); null when MusicBrainz couldn't be asked. */
-    private suspend fun lookup(name: String): String? {
-        val quoted = name.replace("\\", "\\\\").replace("\"", "\\\"")
-        val url = "$baseUrl/ws/2/artist/".toHttpUrl().newBuilder()
-            .addQueryParameter("query", "artist:\"$quoted\"")
-            .addQueryParameter("fmt", "json")
-            .addQueryParameter("limit", "5")
+    /** [call], tried again after a pause when Wikidata says no or can't be reached; null if it still can't. */
+    private suspend fun <T> patiently(call: suspend () -> T?): T? {
+        repeat(TRIES) { attempt ->
+            if (attempt > 0) delay(retryMs * attempt)
+            val result = try {
+                call()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (result != null) return result
+        }
+        return null
+    }
+
+    /** The ids of the entries named [name] (label or alias); null when Wikidata couldn't be asked. */
+    private suspend fun search(name: String): List<String>? {
+        val url = apiUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("action", "wbsearchentities")
+            .addQueryParameter("search", name)
+            .addQueryParameter("language", "pt")
+            .addQueryParameter("uselang", "pt")
+            .addQueryParameter("type", "item")
+            .addQueryParameter("limit", SEARCH_LIMIT.toString())
+            .addQueryParameter("format", "json")
             .build()
         val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).header("Accept", "application/json").build()
         return withContext(Dispatchers.IO) {
-            http.newCall(request).execute().use { r -> if (!r.isSuccessful) null else pick(r.body.string(), name) }
+            http.newCall(request).execute().use { r -> if (!r.isSuccessful) null else candidates(r.body.string(), name) }
         }
     }
 
-    /**
-     * The country of the best result named like [name] (accents and case aside, or one of its
-     * aliases); "" when none is, or it has no country. Regions ("XW" worldwide, "XE" Europe) don't count.
-     */
-    internal fun pick(body: String, name: String): String {
-        val want = normalizeText(name)
-        val results = runCatching { json.decodeFromString(MbArtists.serializer(), body).artists }.getOrDefault(emptyList())
-        val match = results.filter { it.score >= MIN_SCORE }.firstOrNull { a ->
-            normalizeText(a.name) == want || a.aliases.any { normalizeText(it.name) == want }
-        } ?: return ""
-        val code = match.country?.takeIf { it.isNotBlank() } ?: match.area?.codes?.firstOrNull()
-        return code?.uppercase()?.takeIf { it.length == 2 && it.all(Char::isLetter) && !it.startsWith("X") }.orEmpty()
+    /** What Wikidata says of each of [ids], in one query; null when it couldn't be asked. */
+    private suspend fun facts(ids: List<String>): Map<String, Facts>? {
+        val values = ids.filter { ID.matches(it) }.joinToString(" ") { "wd:$it" }
+        val query = """
+            SELECT ?item ?music ?cit ?born ?origin ?formed WHERE {
+              VALUES ?item { $values }
+              BIND(EXISTS { ?item wdt:P434|wdt:P1902|wdt:P2850|wdt:P1953 [] } AS ?music)
+              OPTIONAL { ?item wdt:P27/wdt:P297 ?cit }
+              OPTIONAL { ?item wdt:P19/wdt:P17/wdt:P297 ?born }
+              OPTIONAL { ?item wdt:P495/wdt:P297 ?origin }
+              OPTIONAL { ?item wdt:P740/wdt:P17/wdt:P297 ?formed }
+            }
+        """.trimIndent()
+        val request = Request.Builder().url(sparqlUrl)
+            .post(FormBody.Builder().add("query", query).add("format", "json").build())
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/sparql-results+json")
+            .build()
+        return withContext(Dispatchers.IO) {
+            http.newCall(request).execute().use { r -> if (!r.isSuccessful) null else parseFacts(r.body.string()) }
+        }
     }
+
+    /** The ids of the search's results named like [name] (accents and case aside), in the search's order. */
+    internal fun candidates(body: String, name: String): List<String> {
+        val want = normalizeText(name).ifEmpty { return emptyList() }
+        val hits = runCatching { json.decodeFromString(Search.serializer(), body).search }.getOrNull() ?: return emptyList()
+        return hits.filter { h -> ID.matches(h.id) && (normalizeText(h.match?.text) == want || normalizeText(h.label) == want) }.map { it.id }
+    }
+
+    /** The query's rows gathered by candidate. */
+    internal fun parseFacts(body: String): Map<String, Facts>? {
+        val rows = runCatching { json.decodeFromString(SparqlResult.serializer(), body).results.bindings }.getOrNull() ?: return null
+        val out = LinkedHashMap<String, Facts>()
+        for (row in rows) {
+            val id = row["item"]?.value?.substringAfterLast('/')?.takeIf { ID.matches(it) } ?: continue
+            val was = out[id] ?: Facts()
+            fun plus(list: List<String>, column: String): List<String> {
+                val code = row[column]?.value?.let(::code) ?: return list
+                return if (code in list) list else list + code
+            }
+            out[id] = was.copy(
+                music = was.music || row["music"]?.value == "true",
+                citizenship = plus(was.citizenship, "cit"),
+                born = plus(was.born, "born"),
+                origin = plus(was.origin, "origin"),
+                formed = plus(was.formed, "formed"),
+            )
+        }
+        return out
+    }
+
+    /**
+     * The country of the first music artist among [ids]: the citizenship of where they were born when
+     * they have several (Colombia for a Colombian with a Spanish passport), else their citizenship, a
+     * band's country of origin or where it was formed. "" when none of them is a music artist, or it
+     * has no country.
+     */
+    internal fun choose(ids: List<String>, facts: Map<String, Facts>): String {
+        val f = ids.firstNotNullOfOrNull { id -> facts[id]?.takeIf { it.music } } ?: return ""
+        return f.born.firstOrNull { it in f.citizenship }
+            ?: f.citizenship.firstOrNull()
+            ?: f.origin.firstOrNull()
+            ?: f.formed.firstOrNull()
+            ?: f.born.firstOrNull()
+            ?: ""
+    }
+
+    private fun code(raw: String): String? = raw.trim().uppercase().takeIf { it.length == 2 && it.all(Char::isLetter) }
 
     companion object {
         const val KEEP_MS = 180L * 24 * 3_600_000L
 
-        /** MusicBrainz asks for one call a second, and a name for whoever calls. */
-        const val GAP_MS = 1_100L
+        /** Between two searches: one after the other, never a burst. */
+        const val GAP_MS = 250L
+
+        /** A refusal waits this long, then twice as long, before giving up for now. */
+        const val RETRY_MS = 2_000L
+        private const val TRIES = 3
+        private const val SEARCH_LIMIT = 7
+        private val ID = Regex("Q[0-9]+")
+
+        /** Wikidata asks for a name for whoever calls. */
         const val USER_AGENT = "FreeSong/1.0 ( https://github.com/Villamediana/FreeSong )"
-        private const val MIN_SCORE = 85
     }
 }

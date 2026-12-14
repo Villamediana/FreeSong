@@ -12,15 +12,17 @@ import kotlinx.coroutines.launch
 
 /**
  * What the retrospective knows about the year's artists beyond the plays: their genre (iTunes, see
- * [ArtistGenres]) and their country (MusicBrainz, see [ArtistCountries]), by artist key. [warm]
+ * [ArtistGenres]) and their country (Wikidata, see [ArtistCountries]), by artist key. [warm]
  * learns the year's most heard artists in the background, from the Início's card on, so the story
- * finds them known when it opens.
+ * finds them known when it opens. Only while that year's retrospective is shown
+ * ([Recaps.yearShown], December 10th to January 1st): the rest of the year nothing is asked.
  */
 class RecapFacts(
     private val library: LibraryRepository,
     private val artistGenres: ArtistGenres,
     private val artistCountries: ArtistCountries,
     private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val _genres = MutableStateFlow<Map<String, String>>(emptyMap())
     private val _countries = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -37,8 +39,12 @@ class RecapFacts(
 
     private var job: Job? = null
 
-    /** Loads what is known and learns the rest of [year]'s most heard artists (once at a time). */
+    /**
+     * Loads what is known and learns the rest of [year]'s most heard artists (once at a time), only
+     * while [year]'s retrospective is shown: out of its season this does nothing.
+     */
     fun warm(year: Int) {
+        if (Recaps.yearShown(clock()) != year) return
         if (job?.isActive == true) return
         job = scope.launch {
             refresh()
@@ -52,9 +58,9 @@ class RecapFacts(
                 runCatching { artistGenres.learn(pairs, BATCH) }
                 _genres.value = artistGenres.known()
             }
-            repeat(LEARN_ROUNDS) {
+            repeat(COUNTRY_ROUNDS) {
                 if (artistCountries.missing(pairs) == 0) return@launch
-                val reached = runCatching { artistCountries.learn(pairs, BATCH) }.getOrDefault(false)
+                val reached = runCatching { artistCountries.learn(pairs, COUNTRY_BATCH) }.getOrDefault(false)
                 _countries.value = artistCountries.known()
                 if (!reached) return@launch
             }
@@ -93,6 +99,10 @@ class RecapFacts(
         const val ARTISTS = 60
         private const val BATCH = 6
         private const val LEARN_ROUNDS = ARTISTS / BATCH + 1
+
+        /** Countries: one search per name, then one query for the whole batch. */
+        private const val COUNTRY_BATCH = 20
+        private const val COUNTRY_ROUNDS = ARTISTS / COUNTRY_BATCH + 1
 
         /** The key both stores use for an artist (the genre store's own). */
         fun key(artist: String): String = com.villamediana.sound.smart.artistKey(artist)
