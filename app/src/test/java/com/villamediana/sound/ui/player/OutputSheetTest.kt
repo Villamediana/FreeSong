@@ -109,6 +109,48 @@ class OutputSheetTest {
         assertEquals(0, level())
     }
 
+    @Test fun theTvsOnTheNetwork_connectingAndPlayingThere() {
+        var picked by mutableStateOf<com.villamediana.sound.cast.TvRoute?>(null)
+        var onTv by mutableStateOf<String?>(null)
+        var connecting by mutableStateOf<String?>(null)
+        val sala = com.villamediana.sound.cast.TvRoute("r1", "TV da Sala")
+        val quarto = com.villamediana.sound.cast.TvRoute("r2", "Chromecast do Quarto")
+        compose.setContent {
+            SoundTheme(mode = ThemeMode.DARK) {
+                Column(Modifier.fillMaxWidth().background(SoundColors.Surface2).padding(top = 16.dp)) {
+                    SheetHeader(title = "Mi Primer Millon", subtitle = "Bacilos", art = { Cover(null, Modifier.fillMaxSize(), seed = "Bacilos") })
+                    OutputContent(
+                        outputs = OutputsState(listOf(phone), current = phone, systemDefault = 1),
+                        volume = MediaVolume(9, 15) {},
+                        onPick = {},
+                        onConnect = {},
+                        tvs = listOf(sala, quarto),
+                        onTv = onTv,
+                        connecting = connecting,
+                        onPickTv = { picked = it },
+                    )
+                }
+            }
+        }
+        // The TVs show under the phone; the phone plays.
+        compose.onNode(hasText("Este celular") and androidx.compose.ui.test.isSelectable()).assertIsSelected()
+        compose.onNode(hasText("TV da Sala") and androidx.compose.ui.test.isSelectable()).assertIsNotSelected()
+        shot("tv-1-escolher")
+
+        compose.onNodeWithText("TV da Sala").performClick()
+        assertEquals(sala, picked)
+        connecting = "r1"
+        compose.onNodeWithText("Conectando…").assertExists()
+        shot("tv-2-conectando")
+
+        // On the TV: it is the one marked, not the phone.
+        connecting = null
+        onTv = "TV da Sala"
+        compose.onNode(hasText("TV da Sala") and androidx.compose.ui.test.isSelectable()).assertIsSelected()
+        compose.onNode(hasText("Este celular") and androidx.compose.ui.test.isSelectable()).assertIsNotSelected()
+        shot("tv-3-tocando-na-tv")
+    }
+
     /** Best effort PNG into build/screenshots (only with native graphics). */
     private fun shot(name: String) {
         compose.mainClock.advanceTimeBy(1_000)
