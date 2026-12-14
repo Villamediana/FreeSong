@@ -186,9 +186,11 @@ class AppGraph(context: Context) {
         com.villamediana.sound.discover.ArtistGenres(http, appContext.filesDir.resolve("artist-genres.json"))
     }
 
-    /** Where the artists heard come from (MusicBrainz, once per artist): the retrospective's passport. */
+    /** Where the artists heard come from (Wikidata, once per artist): the retrospective's passport. */
     val artistCountries: com.villamediana.sound.discover.ArtistCountries by lazy {
-        com.villamediana.sound.discover.ArtistCountries(http, appContext.filesDir.resolve("artist-countries.json"))
+        // 1.45.0 asked MusicBrainz, which refused most calls: its "unknown" answers would hold for months.
+        appContext.filesDir.resolve("artist-countries.json").delete()
+        com.villamediana.sound.discover.ArtistCountries(http, appContext.filesDir.resolve("artist-countries-wikidata.json"))
     }
 
     /** The retrospective's artists' genres and countries, learned ahead. */
