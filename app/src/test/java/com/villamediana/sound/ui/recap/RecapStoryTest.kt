@@ -8,6 +8,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -50,6 +51,8 @@ class RecapStoryTest {
         com.villamediana.sound.testing.blockMediaSessionBinding()
         // Months, days and numbers as a Brazilian phone says them.
         java.util.Locale.setDefault(java.util.Locale.forLanguageTag("pt-BR"))
+        // FileProvider keeps the first test's folders for good; each test has its own.
+        androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
     }
 
     @org.junit.After
@@ -214,7 +217,7 @@ class RecapStoryTest {
         compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
         compose.runOnIdle { state.t = 0.2f }
         compose.waitForIdle()
-        assertEquals(true, compose.onAllNodesWithContentDescription("Compartilhar esta parte").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(true, compose.onAllNodesWithContentDescription("Compartilhar").fetchSemanticsNodes().isNotEmpty())
         assertEquals(false, exists("FreeSong"))
         compose.runOnIdle { state.shot = true }
         compose.waitForIdle()
@@ -238,8 +241,13 @@ class RecapStoryTest {
         compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
         compose.runOnIdle { state.go(2); state.t = 7.9f }
         waitFor("48.211")
+        // The button asks first, and the story holds meanwhile.
+        compose.onAllNodesWithContentDescription("Compartilhar")[0].performClick()
+        waitFor("A retrospectiva inteira")
+        compose.runOnIdle { assertEquals(true, state.picking); assertEquals(false, state.shot) }
+        shot("recap-share-menu")
         compose.mainClock.autoAdvance = false
-        compose.onAllNodesWithContentDescription("Compartilhar esta parte")[0].performClick()
+        compose.onNodeWithText("Só esta parte").performClick()
         compose.mainClock.advanceTimeByFrame()
         // Robolectric draws the screen only when asked (a phone does it every frame).
         compose.onRoot().captureToImage()
@@ -265,6 +273,67 @@ class RecapStoryTest {
         val picture = android.graphics.BitmapFactory.decodeFile(file.path)
         assertEquals(true, picture.width > 0 && picture.height > picture.width)
         if (shots) file.copyTo(File(System.getProperty("user.dir"), "build/sound-shots/recap-share-time.jpg"), overwrite = true)
+    }
+
+    @Test
+    fun theShareMenuClosesWithoutSharing() {
+        val r = recap()
+        val state = StoryState()
+        compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
+        compose.onAllNodesWithContentDescription("Compartilhar")[0].performClick()
+        waitFor("Só esta parte")
+        // A tap outside the card closes it; nothing is shared.
+        compose.onRoot().performTouchInput { click(androidx.compose.ui.geometry.Offset(centerX, 40f)) }
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(false, state.picking); assertEquals(false, state.shot) }
+        assertEquals(false, exists("A retrospectiva inteira"))
+        assertEquals(null, org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).nextStartedActivity)
+    }
+
+    @Test
+    @Config(qualifiers = "pt-rBR-w360dp-h780dp-mdpi")
+    fun shareTheWholeStoryHandsEveryChapterToTheShareSheet() {
+        val r = recap()
+        val chapters = RecapStoryPlan.chapters(r)
+        val state = StoryState()
+        compose.setContent { SoundTheme { RecapStory(r, onClose = {}, state = state, auto = false) } }
+        compose.runOnIdle { state.go(2); state.t = 7.9f }
+        waitFor("48.211")
+        compose.onAllNodesWithContentDescription("Compartilhar")[0].performClick()
+        waitFor("A retrospectiva inteira")
+        compose.onNodeWithText("A retrospectiva inteira").performClick()
+        // Held still (tests), the whole story goes as pictures: one per chapter, in order.
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        var chooser: android.content.Intent? = null
+        compose.mainClock.autoAdvance = false
+        var steps = 0
+        // Robolectric draws only when asked: a drawing every few frames lets each picture be taken.
+        while (chooser == null && steps++ < 400) {
+            compose.mainClock.advanceTimeBy(100)
+            compose.onRoot().captureToImage()
+            chooser = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        }
+        compose.mainClock.autoAdvance = true
+        if (chooser == null) throw AssertionError("no share sheet; toast: " + org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        // Back where the story was.
+        compose.runOnIdle { assertEquals(false, state.shot); assertEquals(2, state.index) }
+        @Suppress("DEPRECATION")
+        val send = chooser.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals(android.content.Intent.ACTION_SEND_MULTIPLE, send.action)
+        assertEquals("image/jpeg", send.type)
+        @Suppress("DEPRECATION")
+        val uris = send.getParcelableArrayListExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)!!
+        assertEquals(chapters.size, uris.size)
+        val dir = File(app.cacheDir, "share")
+        chapters.forEachIndexed { i, c ->
+            val file = File(dir, "freesong-retrospectiva-2026-${c.ordinal + 1}-${c.name.lowercase()}.jpg")
+            assertEquals(true, file.length() > 5_000)
+            assertEquals(true, uris[i].toString().endsWith(file.name))
+        }
+        if (shots) {
+            val out = File(System.getProperty("user.dir"), "build/sound-shots/recap-share-whole").apply { mkdirs() }
+            dir.listFiles()!!.forEach { it.copyTo(File(out, it.name), overwrite = true) }
+        }
     }
 
     @Test

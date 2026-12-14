@@ -142,8 +142,9 @@ internal class StoryFilm private constructor(
         /**
          * Starts a film of a story drawn at [sourceWidth]×[sourceHeight] pixels, into [file]. Null
          * when this phone can't (no encoder for the size, no hardware canvas): the picture goes instead.
+         * [long] (the whole story, a minute and a half) films lighter, so the file stays easy to send.
          */
-        fun start(file: File, sourceWidth: Int, sourceHeight: Int): StoryFilm? {
+        fun start(file: File, sourceWidth: Int, sourceHeight: Int, long: Boolean = false): StoryFilm? {
             if (sourceWidth <= 0 || sourceHeight <= 0) return null
             var codec: MediaCodec? = null
             var surface: Surface? = null
@@ -156,7 +157,7 @@ internal class StoryFilm private constructor(
                 }
                 val format = MediaFormat.createVideoFormat(MIME, w, h).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate(w, h))
+                    setInteger(MediaFormat.KEY_BIT_RATE, if (long) (bitRate(w, h) / 2).coerceAtLeast(2_500_000) else bitRate(w, h))
                     setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 }

@@ -70,6 +70,20 @@ object Share {
         start(context, intent, context.getString(if (video) R.string.share_video else R.string.share_image))
     }
 
+    /** Sends several pictures ([files], under the cache's share/ folder) at once, in their order. */
+    fun pictures(context: Context, files: List<File>, caption: String?) {
+        if (files.size == 1) return media(context, files[0], caption)
+        val uris = files.map { FileProvider.getUriForFile(context, context.packageName + ".files", it) }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/jpeg"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            caption?.let { putExtra(Intent.EXTRA_TEXT, it) }
+            clipData = ClipData.newRawUri(files[0].name, uris[0]).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        start(context, intent, context.getString(R.string.share_image))
+    }
+
     private fun text(context: Context, body: String, title: String) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
