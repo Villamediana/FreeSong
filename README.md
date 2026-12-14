@@ -99,6 +99,10 @@ data de entrada, horas ouvidas e as cinco mais ouvidas, que só os amigos veem) 
 músicas trocadas com os amigos ficam em cada celular: o servidor só segura a entrega até o
 celular do amigo receber e apaga. A jam existe só enquanto acontece.
 
+Numa **playlist colaborativa** (quem criou chama os amigos; todos mudam as músicas), o servidor
+guarda quem está nela e o conteúdo **cifrado** com uma chave da própria playlist, que vai só para
+os convidados: ele não lê o nome nem as músicas. Quem sai, ou é tirado, fica com uma cópia só sua.
+
 Para trocar de celular (ou usar o mesmo perfil em vários), o código de recuperação traz tudo de
 volta: curtidas, playlists, o histórico de onde o app aprende o seu gosto, gêneros e as músicas
 trocadas. Isso viaja num **cofre cifrado no próprio celular** (AES-256-GCM) com uma chave que só o
@@ -116,7 +120,7 @@ O app só acessa a internet para o que precisa, sempre por HTTPS:
 | Traduzir uma letra | Google Tradutor |
 | Ler uma playlist pública que você importou | Spotify |
 | Completar capa e dados do álbum | iTunes Search |
-| Perfil, amigos, músicas trocadas e jam; a página dos links compartilhados | Servidor do FreeSong (`freesong.simplyonegoal.com`, código em [`relay/`](relay/)) |
+| Perfil, amigos, músicas trocadas, playlists colaborativas e jam; a página dos links compartilhados | Servidor do FreeSong (`freesong.simplyonegoal.com`, código em [`relay/`](relay/)) |
 | Mandar pra TV (Chromecast / Google TV) | A TV na sua rede de casa (Google Cast); o celular entrega as músicas só pra ela, com um endereço secreto, enquanto ela toca |
 | Procurar e baixar versão nova do app | GitHub (Releases deste repositório) |
 

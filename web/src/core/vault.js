@@ -29,8 +29,11 @@ const vplay = (p) => (p && typeof p.i === 'string' && typeof p.t === 'string'
   ? { i: p.i, t: p.t, a: str(p.a), g: strOrNull(p.g), at: num(p.at), l: num(p.l), d: num(p.d), c: bool(p.c), k: bool(p.k), pp: strOrNull(p.pp) }
   : null);
 
+// Compartilhada com amigos pra mudar junto (playlist colaborativa): o elo vai junto, intacto.
+const vcollab = (c) => (c && typeof c.i === 'string' && typeof c.o === 'string' && typeof c.k === 'string' ? { i: c.i, o: c.o, k: c.k } : null);
+
 const vlist = (p) => (p && typeof p.k === 'string' && typeof p.n === 'string'
-  ? { k: p.k, n: p.n, ds: strOrNull(p.ds), src: strOrNull(p.src), p: bool(p.p), at: num(p.at), up: num(p.up), s: list(p.s).map(vsong).filter(Boolean) }
+  ? { k: p.k, n: p.n, ds: strOrNull(p.ds), src: strOrNull(p.src), p: bool(p.p), at: num(p.at), up: num(p.up), s: list(p.s).map(vsong).filter(Boolean), cl: vcollab(p.cl) }
   : null);
 
 const vimp = (p) => (p && typeof p.u === 'string' && typeof p.n === 'string' && typeof p.j === 'string'
@@ -223,7 +226,7 @@ export const edit = {
     // A chave é a hora em que nasceu (a mesma em todos os aparelhos): nunca repete.
     let at = now;
     while (v.lists.some((p) => p.k === String(at))) at++;
-    const p = { k: String(at), n: name.trim().slice(0, 100) || '…', ds: null, src: null, p: false, at, up: now, s: songs.map(toV) };
+    const p = { k: String(at), n: name.trim().slice(0, 100) || '…', ds: null, src: null, p: false, at, up: now, s: songs.map(toV), cl: null };
     return [{ ...v, lists: [...v.lists, p] }, p.k];
   },
   list(v, key, change, now) {

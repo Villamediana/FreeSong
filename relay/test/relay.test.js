@@ -819,7 +819,10 @@ test('números do perfil: só totais, conferidos, e só a pessoa e os amigos vee
 test('o banco guarda só o básico: nada de histórico legível, IP, último acesso ou versão do app', async () => {
   const db = new DatabaseSync(join(dir, 'freesong.db'), { readOnly: true });
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name).sort();
-  assert.deepEqual(tables, ['computers', 'deliveries', 'friend_requests', 'friendships', 'tokens', 'users', 'vaults', 'voice_notes']);
+  assert.deepEqual(tables, ['collab_members', 'collabs', 'computers', 'deliveries', 'friend_requests', 'friendships', 'tokens', 'users', 'vaults', 'voice_notes']);
+  // Playlist colaborativa: nome e músicas num blob cifrado no celular; aqui só quem pode ver e a versão.
+  assert.deepEqual(db.prepare('PRAGMA table_info(collabs)').all().map((c) => c.name).sort(), ['created_at', 'data', 'id', 'owner_id', 'rev', 'updated_at']);
+  assert.deepEqual(db.prepare('PRAGMA table_info(collab_members)').all().map((c) => c.name).sort(), ['added_at', 'collab_id', 'user_id']);
   // Computadores ligados (a web): o nome que o navegador deu e quando apareceu por último (é o que
   // desliga sozinho o esquecido ou o emprestado), nunca o IP; o token só em hash, as chaves são públicas.
   const computerCols = db.prepare('PRAGMA table_info(computers)').all().map((c) => c.name).sort();
@@ -1177,4 +1180,88 @@ test('cofre: guardado cifrado, só o dono lê, versão evita atropelo, some com 
   // Apagou o perfil: o cofre vai junto.
   await api('DELETE', '/v1/me', { token: a.token });
   assert.equal(relay.store.vault(a.id), null);
+});
+
+test('playlist colaborativa: o dono convida amigos, todos mudam com versão, só o dono convida e tira', async () => {
+  const dono = await person();
+  const ana = await person();
+  const beto = await person();
+  const estranho = await person();
+  await friends(dono, ana);
+  await friends(dono, beto);
+  await friends(ana, estranho);
+  const blob = (n) => Buffer.alloc(40, n).toString('base64');
+
+  // Cria (cifrado no celular: aqui são só bytes).
+  assert.equal((await api('POST', '/v1/collabs', { token: dono.token, body: { data: 'nada' } })).status, 400);
+  const made = await api('POST', '/v1/collabs', { token: dono.token, body: { data: blob(1) } });
+  assert.equal(made.status, 201);
+  const id = made.json.id;
+  assert.equal(made.json.rev, 1);
+
+  // Quem não está nela não vê nem muda.
+  assert.equal((await api('GET', `/v1/collabs/${id}`, { token: ana.token })).status, 404);
+  assert.equal((await api('PUT', `/v1/collabs/${id}`, { token: ana.token, body: { baseRev: 1, data: blob(2) } })).status, 404);
+
+  // O dono convida a Ana: ela recebe na hora o convite com o nome e a chave.
+  const anaWs = await online(ana);
+  const invite = (who, to, extra = {}) => api('POST', `/v1/collabs/${id}/members`, { token: who.token, body: { user: to.id, name: 'Viagem', key: 'a2V5', ...extra } });
+  assert.equal((await invite(dono, estranho)).status, 403); // não é amigo do dono
+  assert.equal((await invite(dono, ana, { key: '???' })).status, 400);
+  assert.equal((await invite(dono, ana)).status, 201);
+  const d = await anaWs.next((e) => e.t === 'delivery' && e.delivery.kind === 'collab');
+  assert.deepEqual(d.delivery.collab, { id, name: 'Viagem', key: 'a2V5' });
+  await anaWs.next((e) => e.t === 'collab' && e.id === id && e.members === true);
+
+  // Só o dono convida: a Ana não põe o estranho (amigo dela) nem o Beto.
+  assert.equal((await invite(ana, estranho)).status, 403);
+  assert.equal((await invite(ana, beto)).status, 403);
+  assert.equal((await invite(dono, beto)).status, 201);
+
+  // A Ana vê e muda; quem estava atrás recebe 409 com a versão atual.
+  const got = await api('GET', `/v1/collabs/${id}`, { token: ana.token });
+  assert.equal(got.json.data, blob(1));
+  assert.equal(got.json.owner.id, dono.id);
+  assert.deepEqual(got.json.members.map((m) => m.id), [ana.id, beto.id]);
+  const put = await api('PUT', `/v1/collabs/${id}`, { token: ana.token, body: { baseRev: 1, data: blob(3) } });
+  assert.equal(put.json.rev, 2);
+  await anaWs.next((e) => e.t === 'collab' && e.id === id && e.rev === 2);
+  const late = await api('PUT', `/v1/collabs/${id}`, { token: beto.token, body: { baseRev: 1, data: blob(4) } });
+  assert.equal(late.status, 409);
+  assert.equal(late.json.rev, 2);
+  assert.equal((await api('PUT', `/v1/collabs/${id}`, { token: beto.token, body: { baseRev: 2, data: blob(4) } })).json.rev, 3);
+
+  // A lista de cada um.
+  const list = await api('GET', '/v1/collabs', { token: beto.token });
+  assert.deepEqual(list.json.collabs.map((c) => [c.id, c.rev, c.data]), [[id, 3, undefined]]);
+
+  // A Ana não tira o Beto; o dono tira: o Beto fica sabendo e não vê mais.
+  assert.equal((await api('DELETE', `/v1/collabs/${id}/members/${beto.id}`, { token: ana.token })).status, 403);
+  const betoWs = await online(beto);
+  assert.equal((await api('DELETE', `/v1/collabs/${id}/members/${beto.id}`, { token: dono.token })).status, 200);
+  await betoWs.next((e) => e.t === 'collab.gone' && e.id === id);
+  assert.equal((await api('GET', `/v1/collabs/${id}`, { token: beto.token })).status, 404);
+  assert.deepEqual((await api('GET', '/v1/collabs', { token: beto.token })).json.collabs, []);
+
+  // A Ana sai sozinha; o dono apaga: todos ficam sabendo.
+  assert.equal((await invite(dono, beto)).status, 201);
+  assert.equal((await api('DELETE', `/v1/collabs/${id}/members/${ana.id}`, { token: ana.token })).status, 200);
+  await anaWs.next((e) => e.t === 'collab.gone' && e.id === id);
+  assert.equal((await api('DELETE', `/v1/collabs/${id}`, { token: ana.token })).status, 403);
+  assert.equal((await api('DELETE', `/v1/collabs/${id}`, { token: dono.token })).status, 200);
+  await betoWs.next((e) => e.t === 'collab.gone' && e.id === id);
+  assert.equal((await api('GET', `/v1/collabs/${id}`, { token: dono.token })).status, 404);
+  anaWs.close();
+  betoWs.close();
+});
+
+test('playlist colaborativa some com o perfil do dono', async () => {
+  const dono = await person();
+  const ana = await person();
+  await friends(dono, ana);
+  const made = await api('POST', '/v1/collabs', { token: dono.token, body: { data: Buffer.alloc(40).toString('base64') } });
+  await api('POST', `/v1/collabs/${made.json.id}/members`, { token: dono.token, body: { user: ana.id, name: 'X', key: 'a2V5' } });
+  assert.equal((await api('GET', '/v1/collabs', { token: ana.token })).json.collabs.length, 1);
+  assert.equal((await api('DELETE', '/v1/me', { token: dono.token })).status, 200);
+  assert.deepEqual((await api('GET', '/v1/collabs', { token: ana.token })).json.collabs, []);
 });

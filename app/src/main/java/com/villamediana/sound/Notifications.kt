@@ -10,6 +10,7 @@ object Notifications {
     const val CHANNEL_DOWNLOADS_DONE = "downloads_done"
     const val CHANNEL_UPDATES = "updates"
     const val CHANNEL_SOCIAL = "social"
+    const val CHANNEL_RELEASES = "releases"
 
     const val ID_PLAYBACK = 1001
     const val ID_DOWNLOADS = 2001
@@ -20,6 +21,10 @@ object Notifications {
     const val ID_SOCIAL_JAM = 4002
     /** + a number per friend (one notification per friend). */
     const val ID_SOCIAL_SONG = 0x50000
+
+    /** New releases: one notification per release (this + a hash of it), or one that sums them up. */
+    const val ID_RELEASE = 0x60000
+    const val ID_RELEASES = 5001
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -32,6 +37,7 @@ object Notifications {
                 NotificationChannel(CHANNEL_DOWNLOADS_DONE, context.getString(R.string.channel_downloads_done), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_UPDATES, context.getString(R.string.channel_updates), NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CHANNEL_SOCIAL, context.getString(R.string.channel_social), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CHANNEL_RELEASES, context.getString(R.string.channel_releases), NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }

@@ -32,6 +32,16 @@ class OnlineLiveTest {
 
     // ---------------------------------------------------------------- search
 
+    @Test fun anArtistsReleasesNewestFirstWithTheirYear() = runBlocking {
+        // Anitta's channel (straight to the page: the search may be refused on a server).
+        val releases = yt.artistReleases(YouTubeLinks.channelUrl("UCqjjyPUghDSSKFBABM_CXMw"))
+        println("RELEASES: " + releases.take(8).joinToString { "${it.title} (${it.year}, single=${it.single})" })
+        assertTrue(releases.size >= 5)
+        assertTrue(releases.all { it.kind == CollectionKind.ALBUM && it.url.startsWith("https://") })
+        assertTrue(releases.count { it.year != null } >= releases.size / 2)
+        assertTrue(releases.any { it.single } && releases.any { !it.single })
+    }
+
     @Test fun searchSongsAndMore() = runBlocking {
         val page = yt.search("Soda Stereo De Música Ligera", SearchFilter.SONGS)
         val songs = page.items.filterIsInstance<SearchItem.Song>().map { it.track }

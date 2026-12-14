@@ -175,6 +175,10 @@ class SharedSongs(
         withContext(Dispatchers.IO) { voiceDir?.deleteRecursively() }
     }
 
+    /** A note in the conversation from [Delivery.from] (an invite to a shared playlist): new? */
+    suspend fun keepNote(d: Delivery, text: String): Boolean =
+        dao.insert(textRow(d.from, SharedSong.IN, d.id, text, d.at, seen = false)) > 0
+
     private fun textRow(friendId: String, direction: String, deliveryId: Long, text: String, at: Long, seen: Boolean) = SharedSong(
         friendId = friendId, direction = direction, deliveryId = deliveryId,
         videoId = "", title = "", artist = "", at = at, seen = seen, kind = SharedSong.TEXT, text = text,
@@ -213,7 +217,7 @@ private const val STATS_AFTER_PLAY_MS = 20_000L
 private const val TYPING_MS = 6_000L
 
 /** Deliveries that are a message in the conversation (the friend stopped writing). */
-private val MESSAGE_KINDS = setOf("text", "share", "voice", "playlist")
+private val MESSAGE_KINDS = setOf("text", "share", "voice", "playlist", "collab")
 
 /**
  * FreeSong's social side, for the whole app: the profile (made by itself), friends, songs swapped
@@ -235,6 +239,8 @@ class SocialHub(
     private val listenedBefore: suspend () -> Long = { 0L },
     /** When the queue saved on this phone last played (0: none): the computer's newer song wins. */
     private val savedQueueAt: suspend () -> Long = { 0L },
+    /** The shared (collaborative) playlists' links on this phone. */
+    collabDao: com.villamediana.sound.data.db.CollabDao,
 ) {
     val baseUrl: String = BuildConfig.RELAY_URL
     val account = SocialAccount(context, scope) { token -> RelayApi(http, baseUrl, token) }
@@ -252,6 +258,17 @@ class SocialHub(
         setGate = { player().gate = it },
     )
 
+    /** Playlists shared with friends to change together (see [CollabSync]). */
+    val collabs = CollabSync(
+        api = { account.api },
+        dao = collabDao,
+        library = library,
+        me = { account.me.value?.id },
+        ready = { account.ready },
+        scope = scope,
+        dir = context.filesDir,
+    )
+
     /**
      * The profile's vault: hearts, listening (the taste is learned from it), playlists, songs
      * swapped and genres follow the profile to any phone with its code, sealed so the relay can't
@@ -260,7 +277,7 @@ class SocialHub(
     val vault = VaultSync(
         dir = context.filesDir,
         api = account.api,
-        local = PhoneVault(library, dao, genres, setGenres),
+        local = PhoneVault(library, dao, genres, setGenres, collabLinks = { collabs.vaultLinks() }, linkFromVault = { id, c -> collabs.fromVault(id, c) }),
         profile = { account.me.value?.id?.let { it to account.recoveryCode.value } },
         loadKey = { account.vaultKey(it) },
         saveKey = { id, key -> account.setVaultKey(id, key) },
@@ -366,6 +383,8 @@ class SocialHub(
         scope.launch { link.events.collect { quietly { handle(it) } } }
         // What plays here goes to the computer's mini player.
         nowShare.start()
+        // A shared playlist changed here: it goes to everyone in it a moment later.
+        collabs.start()
         // A heart or a playlist changed here: the vault follows a moment later (the other phones see it).
         scope.launch {
             combine(library.likedVideoIds, library.playlists.map { lists -> lists.map { it.id to it.playlist.updatedAt } }) { a, b -> a to b }
@@ -410,6 +429,8 @@ class SocialHub(
         quietly { jam.refresh() }
         // The vault after the mailbox (the songs that just came in go with it) and before the stats.
         quietly { vault.sync() }
+        // Shared playlists: invites not joined yet, what changed on the others' phones, what changed here offline.
+        quietly { collabs.syncAll() }
         quietly { syncStats() }
         // What the computer played while the phone was away.
         quietly { nowShare.pull() }
@@ -476,7 +497,7 @@ class SocialHub(
             is RelayEvent.DeliveryIn -> {
                 // A voice message whose audio didn't come stays on the relay (no ack): it comes again.
                 val fresh = try {
-                    songs.keep(event.delivery)
+                    keep(event.delivery)
                 } catch (e: IOException) {
                     return
                 }
@@ -489,6 +510,9 @@ class SocialHub(
             // A computer (or another phone) of this profile changed hearts, playlists, listening: in now.
             is RelayEvent.VaultChanged -> vault.sync()
             is RelayEvent.NowChanged -> nowShare.pull()
+            // A shared playlist changed on someone's phone (or its people did); or it is over for this profile.
+            is RelayEvent.CollabChanged -> collabs.changed(event.id)
+            is RelayEvent.CollabGone -> collabs.gone(event.id)
             is RelayEvent.JamInvited -> if (!_foreground.value) SocialNotifier.jam(context, event.invite.from)
             // The profile was deleted on another phone, or this one was signed out from another:
             // the account check forgets it here (and the jam stops), a passing glitch keeps it.
@@ -533,6 +557,17 @@ class SocialHub(
     }
 
     /** What friends sent while the app was closed: kept here, then the relay forgets it. */
+    /**
+     * A delivery kept here ([SharedSongs.keep]); an invite to a shared playlist brings the playlist
+     * to the library and leaves a note in the conversation.
+     */
+    private suspend fun keep(d: Delivery): Boolean {
+        if (d.kind != "collab") return songs.keep(d)
+        val invite = d.collab ?: return false
+        quietly { collabs.invited(invite) }
+        return songs.keepNote(d, context.getString(com.villamediana.sound.R.string.collab_note_in, invite.name))
+    }
+
     suspend fun drainMailbox(): List<Pair<Profile?, Delivery>> {
         if (!account.ready) return emptyList()
         val box = try {
@@ -546,7 +581,7 @@ class SocialHub(
         for (d in box.deliveries) {
             // A voice message whose audio didn't come is not confirmed: it is there next time.
             try {
-                if (songs.keep(d)) fresh += d
+                if (keep(d)) fresh += d
                 kept += d.id
             } catch (e: IOException) {
                 continue

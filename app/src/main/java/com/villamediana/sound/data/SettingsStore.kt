@@ -51,6 +51,8 @@ data class Settings(
     val translateLyrics: Boolean = false,
     /** "Downloads inteligentes": the songs heard most online download by themselves on Wi-Fi. */
     val smartDownloads: Boolean = false,
+    /** "Lançamentos": a notice when an artist listened to a lot releases a song or album (on by default). */
+    val releaseAlerts: Boolean = true,
     /** DNA musical: learn the places music is heard at (coarse location; off until turned on). */
     val learnPlaces: Boolean = false,
     /** Chords over the lyrics (heard from the song on the phone). Turned on, it goes back off a day later ([DayToggle]). */
@@ -90,6 +92,7 @@ class SettingsStore(private val context: Context, private val clock: () -> Long 
         val translateLyricsOnAt = androidx.datastore.preferences.core.longPreferencesKey("translate_lyrics_on_at")
         val chordsOnAt = androidx.datastore.preferences.core.longPreferencesKey("chords_on_at")
         val smartDownloads = booleanPreferencesKey("smart_downloads")
+        val releaseAlerts = booleanPreferencesKey("release_alerts")
         val learnPlaces = booleanPreferencesKey("learn_places")
         val chords = booleanPreferencesKey("chords")
         val chordInstrument = stringPreferencesKey("chord_instrument")
@@ -117,6 +120,7 @@ class SettingsStore(private val context: Context, private val clock: () -> Long 
             playerVideo = p[K.playerVideo] ?: true,
             translateLyrics = DayToggle.on(p[K.translateLyrics], p[K.translateLyricsOnAt], clock()),
             smartDownloads = p[K.smartDownloads] ?: false,
+            releaseAlerts = p[K.releaseAlerts] ?: true,
             learnPlaces = p[K.learnPlaces] ?: false,
             chords = DayToggle.on(p[K.chords], p[K.chordsOnAt], clock()),
             chordInstrument = p[K.chordInstrument] ?: "VIOLAO",
@@ -153,6 +157,7 @@ class SettingsStore(private val context: Context, private val clock: () -> Long 
     suspend fun setCrossfadeSeconds(v: Int) = context.dataStore.edit { it[K.crossfade] = v.coerceIn(0, MAX_CROSSFADE_SECONDS) }
     suspend fun setTranslateLyrics(v: Boolean) = context.dataStore.edit { DayToggle.set(it, K.translateLyrics, K.translateLyricsOnAt, v, clock()) }
     suspend fun setSmartDownloads(v: Boolean) = context.dataStore.edit { it[K.smartDownloads] = v }
+    suspend fun setReleaseAlerts(v: Boolean) = context.dataStore.edit { it[K.releaseAlerts] = v }
     suspend fun setLearnPlaces(v: Boolean) = context.dataStore.edit { it[K.learnPlaces] = v }
     suspend fun setChords(v: Boolean) = context.dataStore.edit { DayToggle.set(it, K.chords, K.chordsOnAt, v, clock()) }
 

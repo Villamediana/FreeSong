@@ -30,6 +30,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Album
@@ -223,6 +224,8 @@ fun SettingsScreen() {
 
         item(key = "dna") {
             Section(stringResource(R.string.settings_group_dna)) {
+                SwitchRow(Icons.Rounded.NewReleases, Chip.Pink, stringResource(R.string.settings_releases), stringResource(R.string.settings_releases_sub), s.releaseAlerts, vm::setReleaseAlerts)
+                Hairline()
                 val on = s.learnPlaces && hasLocation
                 SwitchRow(Icons.Rounded.Place, Chip.Teal, stringResource(R.string.dna_places_toggle), stringResource(R.string.dna_places_hint), on) { want ->
                     when {

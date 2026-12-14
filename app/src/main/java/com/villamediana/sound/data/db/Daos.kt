@@ -417,3 +417,39 @@ interface PlaceDao {
     @Query("UPDATE online_plays SET placeId = NULL WHERE placeId IS NOT NULL")
     suspend fun clearFromOnline()
 }
+
+@Dao
+interface CollabDao {
+    @Query("SELECT * FROM collab_links")
+    fun observeAll(): Flow<List<CollabLink>>
+
+    @Query("SELECT * FROM collab_links")
+    suspend fun all(): List<CollabLink>
+
+    @Query("SELECT * FROM collab_links WHERE playlistId = :playlistId")
+    suspend fun link(playlistId: Long): CollabLink?
+
+    @Query("SELECT * FROM collab_links WHERE playlistId = :playlistId")
+    fun observe(playlistId: Long): Flow<CollabLink?>
+
+    @Query("SELECT * FROM collab_links WHERE collabId = :collabId")
+    suspend fun byCollab(collabId: String): CollabLink?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(link: CollabLink)
+
+    @Query("DELETE FROM collab_links WHERE playlistId = :playlistId")
+    suspend fun unlink(playlistId: Long)
+
+    @Query("SELECT * FROM collab_leaves")
+    suspend fun leaves(): List<CollabLeave>
+
+    @Query("SELECT COUNT(*) FROM collab_leaves")
+    fun observeLeaves(): Flow<Int>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun leave(leave: CollabLeave)
+
+    @Query("DELETE FROM collab_leaves WHERE collabId = :collabId")
+    suspend fun left(collabId: String)
+}

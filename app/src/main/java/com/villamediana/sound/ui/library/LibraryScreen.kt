@@ -396,7 +396,12 @@ private fun CollectionEntry(
         is LibItem.PlaylistItem -> {
             val p = item.summary
             art = { m -> if (p.coverPath != null) Cover(p.coverPath, m, seed = p.name) else MosaicCover(p.mosaic, m, seed = p.name) }
-            subtitle = if (all) stringResource(R.string.home_lib_playlist_sub, songCount(p.trackCount)) else songCount(p.trackCount)
+            val shared by com.villamediana.sound.SoundApplication.graph.social.collabs.sharedIds.collectAsStateWithLifecycle()
+            subtitle = when {
+                p.id in shared -> stringResource(R.string.collab_lib_sub, songCount(p.trackCount))
+                all -> stringResource(R.string.home_lib_playlist_sub, songCount(p.trackCount))
+                else -> songCount(p.trackCount)
+            }
             current = playback.hasMedia && playback.isFromPlaylist(p.id)
             onClick = { nav.openPlaylist(p.id) }
             onLongClick = { onMenu(CollectionTarget.Playlist(p)) }

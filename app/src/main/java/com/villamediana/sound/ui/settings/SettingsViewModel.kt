@@ -75,6 +75,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setWifiOnly(v: Boolean) = launch { store.setWifiOnly(v) }
     fun setSmartDownloads(v: Boolean) = launch { store.setSmartDownloads(v) }
 
+    fun setReleaseAlerts(v: Boolean) = launch { store.setReleaseAlerts(v) }
+
     /** "Lembrar lugares": on (the location was allowed by the screen), or off and every place forgotten. */
     fun setLearnPlaces(v: Boolean) = launch {
         store.setLearnPlaces(v)

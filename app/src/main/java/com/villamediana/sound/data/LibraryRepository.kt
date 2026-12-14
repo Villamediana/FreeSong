@@ -1,6 +1,7 @@
 package com.villamediana.sound.data
 
 import com.villamediana.sound.data.db.PlaylistEntry
+import com.villamediana.sound.data.db.CollabLeave
 import com.villamediana.sound.data.db.PlaylistOnline
 import com.villamediana.sound.data.db.OnlinePlay
 import com.villamediana.sound.data.db.ImportedPlaylist
@@ -307,22 +308,30 @@ class LibraryRepository(
 
     suspend fun vaultPlaylists(): List<VaultPlaylist> {
         val tracks = trackDao.all().associateBy { it.id }
-        return playlistDao.all().map { p ->
-            val local = playlistDao.rows(p.id).mapNotNull { r -> tracks[r.trackId]?.let { r.position to it } }
-            val online = playlistOnlineDao.rows(p.id).map { it.position to it }
-            val ordered = (local.map { it.first to (it.second as Any) } + online.map { it.first to (it.second as Any) }).sortedBy { it.first }.map { it.second }
-            val songs = ordered.mapNotNull { item ->
-                when (item) {
-                    is Track -> item.videoId?.takeIf { it.isNotBlank() }?.let { v ->
-                        RemoteTrack(v, item.sourceUrl ?: "https://music.youtube.com/watch?v=$v", item.title, item.artist, item.album, item.durationMs.takeIf { it > 0 }, item.coverPath?.takeIf { it.startsWith("https://") })
-                    }
-                    is PlaylistOnline -> RemoteTrack(item.videoId, item.url, item.title, item.artist, item.album, item.durationMs, item.thumbnailUrl, item.catalog)
-                    else -> null
+        return playlistDao.all().map { p -> songsOf(p) { id -> tracks[id] } }
+    }
+
+    /** One playlist with its songs in order (as [vaultPlaylists] has it); null when it is gone. */
+    suspend fun playlistWithSongs(id: Long): VaultPlaylist? {
+        val p = playlistDao.get(id) ?: return null
+        return songsOf(p) { trackDao.get(it) }
+    }
+
+    private suspend fun songsOf(p: Playlist, track: suspend (Long) -> Track?): VaultPlaylist {
+        val local = playlistDao.rows(p.id).mapNotNull { r -> track(r.trackId)?.let { r.position to it } }
+        val online = playlistOnlineDao.rows(p.id).map { it.position to it }
+        val ordered = (local.map { it.first to (it.second as Any) } + online.map { it.first to (it.second as Any) }).sortedBy { it.first }.map { it.second }
+        val songs = ordered.mapNotNull { item ->
+            when (item) {
+                is Track -> item.videoId?.takeIf { it.isNotBlank() }?.let { v ->
+                    RemoteTrack(v, item.sourceUrl ?: "https://music.youtube.com/watch?v=$v", item.title, item.artist, item.album, item.durationMs.takeIf { it > 0 }, item.coverPath?.takeIf { it.startsWith("https://") })
                 }
+                is PlaylistOnline -> RemoteTrack(item.videoId, item.url, item.title, item.artist, item.album, item.durationMs, item.thumbnailUrl, item.catalog)
+                else -> null
             }
-            val phoneOnly = ordered.filterIsInstance<Track>().filter { it.videoId.isNullOrBlank() }.map { it.id }
-            VaultPlaylist(p, songs, phoneOnly)
         }
+        val phoneOnly = ordered.filterIsInstance<Track>().filter { it.videoId.isNullOrBlank() }.map { it.id }
+        return VaultPlaylist(p, songs, phoneOnly)
     }
 
     /**
@@ -577,7 +586,11 @@ class LibraryRepository(
         playlistDao.update(p.copy(coverPath = coverPath, updatedAt = System.currentTimeMillis()))
     }
 
-    suspend fun deletePlaylist(id: Long) = playlistDao.delete(id)
+    /** Deleted here; a shared playlist is told to the relay too (the owner ends it, a member leaves: see CollabSync). */
+    suspend fun deletePlaylist(id: Long) = db.withTransaction {
+        db.collabs().link(id)?.let { db.collabs().leave(CollabLeave(it.collabId, it.ownerId)) }
+        playlistDao.delete(id)
+    }
 
     /** Appends tracks to the end. Duplicates are skipped unless [allowDuplicates]. Returns how many were added. */
     suspend fun addToPlaylist(playlistId: Long, trackIds: List<Long>, allowDuplicates: Boolean = false): Int = db.withTransaction {

@@ -52,6 +52,12 @@ class SoundApplication : Application(), SingletonImageLoader.Factory {
                 runCatching { com.villamediana.sound.download.SmartDownloads.sync(this@SoundApplication, on) }
             }
         }
+        // "Lançamentos" follows its switch: a look a day at the favourite artists' pages.
+        graph.scope.launch {
+            graph.settings.settings.map { it.releaseAlerts }.distinctUntilChanged().collect { on ->
+                runCatching { com.villamediana.sound.discover.NewReleasesWorker.sync(this@SoundApplication, on) }
+            }
+        }
         // Profile (made by itself), friends, shared songs and the jam; a check an hour with the app closed.
         graph.social.start()
         // A TV already playing (the app closed while it played) is picked up.

@@ -129,6 +129,55 @@ class RelayApi(
         RevBox.serializer(),
     ).rev
 
+    // ---------------------------------------------------------------- collaborative playlists (relay 1.13.0)
+
+    /** The collaborative playlists this profile is in (as owner or member), without their contents. */
+    internal fun collabs(): List<CollabInfo> = call("GET", "/v1/collabs", null, CollabsBox.serializer()).collabs
+
+    /** One of them with its contents (sealed with the playlist's key); null when it is gone or this profile left it. */
+    internal fun collab(id: String): CollabInfo? = try {
+        call("GET", "/v1/collabs/$id", null, CollabInfo.serializer())
+    } catch (e: RelayException) {
+        if (e.status == 404) null else throw e
+    }
+
+    /** A new one owned by this profile; its id and version. */
+    internal fun createCollab(data: String): CollabCreated =
+        call("POST", "/v1/collabs", json(buildJsonObject { put("data", data) }), CollabCreated.serializer())
+
+    /** Writes over version [baseRev]: the new version; 409 "stale" when someone wrote first, 404 when gone. */
+    internal fun putCollab(id: String, baseRev: Long, data: String): Long = call(
+        "PUT", "/v1/collabs/$id",
+        json(buildJsonObject {
+            put("baseRev", baseRev)
+            put("data", data)
+        }),
+        RevBox.serializer(),
+    ).rev
+
+    /** The owner invites a friend: they get [name] and [key] in the conversation. */
+    internal fun inviteToCollab(id: String, userId: String, name: String, key: String) {
+        call(
+            "POST", "/v1/collabs/$id/members",
+            json(buildJsonObject {
+                put("user", userId)
+                put("name", name)
+                put("key", key)
+            }),
+            InviteBox.serializer(),
+        )
+    }
+
+    /** The owner takes [userId] out, or this profile leaves ([userId] = its own id). */
+    internal fun removeFromCollab(id: String, userId: String) {
+        call("DELETE", "/v1/collabs/$id/members/$userId", null, OkBox.serializer())
+    }
+
+    /** The owner ends it: everyone keeps their copy. */
+    internal fun deleteCollab(id: String) {
+        call("DELETE", "/v1/collabs/$id", null, OkBox.serializer())
+    }
+
     // ---------------------------------------------------------------- what plays now (the mini players)
 
     /** What plays now on a device of this profile, sealed with the vault's key ([NowBox.rev] 0: nothing yet). */
@@ -337,6 +386,9 @@ class RelayApi(
     @Serializable internal data class ComputersBox(val computers: List<Computer> = emptyList())
     @Serializable internal data class VaultBox(val rev: Long, val key: String, val data: String, val updatedAt: Long = 0)
     @Serializable internal data class RevBox(val rev: Long)
+    @Serializable internal data class CollabsBox(val collabs: List<CollabInfo> = emptyList())
+    @Serializable internal data class CollabCreated(val id: String, val rev: Long)
+    @Serializable internal data class InviteBox(val invite: SentShare? = null)
     /** [at]: when it was written, [now]: the relay's clock as it answered (how far a playing song went since). */
     @Serializable internal data class NowBox(val rev: Long = 0, val data: String? = null, val at: Long = 0, val now: Long = 0)
     @Serializable internal data class StatusBox(val status: String)

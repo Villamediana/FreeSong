@@ -81,6 +81,27 @@ CREATE TABLE IF NOT EXISTS voice_notes (
   data        BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS voice_notes_to ON voice_notes(to_id);
+-- Playlist colaborativa: quem criou (dono) convida amigos, e todos mexem nas músicas. As músicas e o
+-- nome vão CIFRADOS no celular com uma chave da playlist (que vai pros convidados na entrega do
+-- convite, e some daqui quando eles confirmam): aqui ficam bytes que o servidor não lê, a versão
+-- (pra dois celulares mudando ao mesmo tempo não se pisarem) e quem pode ver. Apagada pelo dono (ou
+-- com o perfil dele), cada membro fica com a sua cópia, como playlist só dele.
+CREATE TABLE IF NOT EXISTS collabs (
+  id         TEXT PRIMARY KEY,
+  owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rev        INTEGER NOT NULL,
+  data       BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS collabs_owner ON collabs(owner_id);
+CREATE TABLE IF NOT EXISTS collab_members (
+  collab_id TEXT NOT NULL REFERENCES collabs(id) ON DELETE CASCADE,
+  user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  added_at  INTEGER NOT NULL,
+  PRIMARY KEY (collab_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS collab_members_user ON collab_members(user_id);
 `;
 
 export const sha256 = (text) => createHash('sha256').update(text).digest('hex');
@@ -381,6 +402,65 @@ export class Store {
       for (const id of ids) n += Number(del.run(id, toId).changes);
     });
     return n;
+  }
+
+  // ---------------------------------------------------------------- playlists colaborativas
+
+  createCollab(ownerId, data, now) {
+    const id = 'c' + randomBytes(12).toString('base64url').replace(/[-_]/g, 'x').toLowerCase();
+    this.st('INSERT INTO collabs (id, owner_id, rev, data, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?)').run(id, ownerId, data, now, now);
+    return { id, rev: 1 };
+  }
+
+  collab(id) {
+    return this.st('SELECT * FROM collabs WHERE id = ?').get(id) ?? null;
+  }
+
+  collabsOwned(ownerId) {
+    return this.st('SELECT count(*) AS n FROM collabs WHERE owner_id = ?').get(ownerId).n;
+  }
+
+  collabMemberIds(id) {
+    return this.st('SELECT user_id FROM collab_members WHERE collab_id = ? ORDER BY added_at, rowid').all(id).map((r) => r.user_id);
+  }
+
+  /** O dono ou um membro: quem pode ver e mexer. */
+  inCollab(id, userId) {
+    const c = this.collab(id);
+    if (!c) return null;
+    if (c.owner_id === userId) return c;
+    return this.st('SELECT 1 FROM collab_members WHERE collab_id = ? AND user_id = ?').get(id, userId) ? c : null;
+  }
+
+  /** As playlists de [userId] (dono ou membro), sem os bytes. */
+  collabsOf(userId) {
+    return this.st(`SELECT id, owner_id, rev, updated_at FROM collabs WHERE owner_id = ?
+                    UNION SELECT c.id, c.owner_id, c.rev, c.updated_at FROM collabs c JOIN collab_members m ON m.collab_id = c.id
+                    WHERE m.user_id = ? ORDER BY id`).all(userId, userId);
+  }
+
+  /** Grava a versão nova se [baseRev] ainda é a atual; senão {stale, rev}. */
+  putCollab(id, baseRev, data, now) {
+    return this.tx(() => {
+      const cur = this.st('SELECT rev FROM collabs WHERE id = ?').get(id);
+      if (!cur) return { gone: true };
+      if (cur.rev !== baseRev) return { stale: true, rev: cur.rev };
+      this.st('UPDATE collabs SET rev = ?, data = ?, updated_at = ? WHERE id = ?').run(cur.rev + 1, data, now, id);
+      return { ok: true, rev: cur.rev + 1 };
+    });
+  }
+
+  /** True se entrou agora (false: já estava). */
+  addCollabMember(id, userId, now) {
+    return Number(this.st('INSERT OR IGNORE INTO collab_members (collab_id, user_id, added_at) VALUES (?, ?, ?)').run(id, userId, now).changes) > 0;
+  }
+
+  removeCollabMember(id, userId) {
+    return Number(this.st('DELETE FROM collab_members WHERE collab_id = ? AND user_id = ?').run(id, userId).changes) > 0;
+  }
+
+  deleteCollab(id) {
+    this.st('DELETE FROM collabs WHERE id = ?').run(id);
   }
 
   expireDeliveries(before) {
