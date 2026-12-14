@@ -132,4 +132,7 @@ interface PlayerConnection {
 
     /** Fades what plays out over [ms] (the next Play brings the volume back). */
     fun fadeOut(ms: Long) {}
+
+    /** The song playing goes on as the start of a radio ([source]): what came after it leaves, songs like it come. */
+    fun radioHere(source: PlaySource) {}
 }

@@ -77,11 +77,14 @@
     <string name="recap_sound_on">Ligar o som</string>
     <string name="recap_sound_off">Desligar o som</string>
     <string name="recap_close">Fechar</string>
-    <string name="recap_share">Compartilhar esta parte</string>
+    <string name="recap_share">Só esta parte</string>
+    <string name="recap_share_this_hint">Um vídeo deste momento</string>
+    <string name="recap_share_whole">A retrospectiva inteira</string>
+    <string name="recap_share_whole_hint">Um vídeo só, do começo ao fim (%1$s)</string>
     <string name="recap_share_all">Compartilhar</string>
     <string name="recap_share_text">Minha retrospectiva %1$d no FreeSong 🎧</string>
     <string name="recap_share_failed">Não deu pra criar o vídeo agora</string>
-    <string name="recap_film_recording">Gravando o vídeo…</string>
+    <string name="recap_film_recording">Preparando o vídeo…</string>
     <string name="recap_film_cancel">Cancelar</string>
     <plurals name="recap_first_again">
         <item quantity="one">e ela voltou mais %d vez</item>
@@ -91,4 +94,21 @@
     <string name="recap_entry_cta">Ver agora</string>
     <string name="recap_thanks">Obrigado por estar\ncom a gente em %1$d</string>
     <string name="recap_thanks_next">Que %1$d venha com ainda mais música.</string>
+    <!-- Capítulos novos: contradição, passaporte, sequestro -->
+    <string name="recap_contrast_label">Sua maior contradição</string>
+    <string name="recap_contrast_share">%1$d%% do que você ouviu</string>
+    <string name="recap_contrast_line">De %1$s a %2$s, sem pedir licença.</string>
+    <string name="recap_passport_label">Seu passaporte musical</string>
+    <string name="recap_passport_title">Apertem os cintos</string>
+    <plurals name="recap_passport_countries">
+        <item quantity="one">%d país</item>
+        <item quantity="other">%d países</item>
+    </plurals>
+    <string name="recap_passport_line">Sem sair do lugar, sua música rodou o mundo.</string>
+    <string name="recap_hostage_label">A música que te sequestrou</string>
+    <plurals name="recap_hostage_times">
+        <item quantity="one">%d vez num único dia</item>
+        <item quantity="other">%d vezes num único dia</item>
+    </plurals>
+    <string name="recap_hostage_line">Ela simplesmente não te deixou ir embora.</string>
 </resources>

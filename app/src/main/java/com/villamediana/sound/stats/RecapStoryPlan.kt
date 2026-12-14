@@ -12,8 +12,11 @@ enum class RecapChapter(val seconds: Float) {
     MONTHS(8.5f),
     RHYTHM(9f),
     GENRE(6.5f),
+    CONTRAST(11f),
+    PASSPORT(18f),
     ARTIST(10f),
     ARTISTS(8f),
+    HOSTAGE(10f),
     SONGS(8.5f),
     SONG(12f),
     OUTRO(0f),
@@ -30,6 +33,12 @@ object RecapStoryPlan {
     /** In the song of the year's chapter: the tease lasts this long, then the reveal. */
     const val REVEAL_SECONDS = 3.2f
 
+    /** In the contradiction: the first genre's song plays until here, then the other one's. */
+    const val CONTRAST_SWITCH = 5.4f
+
+    /** The passport needs this many countries: one alone is no trip. */
+    const val PASSPORT_MIN = 2
+
     /** The YouTube video of [song] (its clip behind the reveal), when it has one. */
     fun clipOf(song: RecapSong): String? = song.track?.videoId ?: song.remote?.videoId
 
@@ -40,8 +49,13 @@ object RecapStoryPlan {
         if (r.months.count { it > 0 } >= 2) add(RecapChapter.MONTHS)
         if (r.favoriteHour != null) add(RecapChapter.RHYTHM)
         if (r.topGenre != null) add(RecapChapter.GENRE)
+        // The genre, then how far apart the genres go, then where in the world the music came from.
+        if (r.contrast != null) add(RecapChapter.CONTRAST)
+        if (r.countries.size >= PASSPORT_MIN) add(RecapChapter.PASSPORT)
         if (r.topArtists.isNotEmpty()) add(RecapChapter.ARTIST)
         if (r.topArtists.size >= 2) add(RecapChapter.ARTISTS)
+        // The song that wouldn't let go, then the countdown.
+        if (r.hostage != null) add(RecapChapter.HOSTAGE)
         // The countdown first (#5 to #2), the song of the year last: the climax.
         if (r.topSongs.size >= 2) add(RecapChapter.SONGS)
         if (r.topSongs.isNotEmpty()) add(RecapChapter.SONG)
@@ -49,20 +63,31 @@ object RecapStoryPlan {
     }
 
     /**
-     * The song behind the story at chapter [index], changing as it goes: the #2 opens (and keeps
-     * playing through the first chapters), the top artist's chapter brings their most played song
-     * (on through the countdown), and the #1 plays from its own chapter, the last one, to the end.
-     * Never the #1 before its chapter. Null with no songs.
+     * The song behind the story at chapter [index], [t] seconds in, changing as it goes: the #2 opens
+     * (and keeps playing through the first chapters); the contradiction plays a bit of each side's
+     * song (the second one stays on through the passport); the top artist's chapter brings their
+     * most played song; the song that kidnapped the listener plays from its chapter on; and the #1
+     * from its own chapter, the last one, to the end. Never the #1 before its chapter. Null with no songs.
      */
-    fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int): RecapSong? {
+    fun soundtrack(r: Recap, chapters: List<RecapChapter>, index: Int, t: Float = 0f): RecapSong? {
         val top = r.topSongs
         if (top.isEmpty()) return null
         if (top.size == 1) return top[0]
-        val crown = chapters.indexOf(RecapChapter.SONG)
-        if (crown in 0..index) return top[0]
-        val artist = chapters.indexOf(RecapChapter.ARTIST)
-        if (artist in 0..index) r.artistSongs.firstOrNull { it.key != top[0].key }?.let { return it }
-        return top[1]
+        var current = top[1]
+        for (i in 0..index.coerceAtMost(chapters.lastIndex)) {
+            when (chapters[i]) {
+                RecapChapter.CONTRAST -> r.contrast?.let { c ->
+                    val first = c.a.song
+                    val second = c.b.song
+                    current = if (i == index && t < CONTRAST_SWITCH) first ?: current else second ?: first ?: current
+                }
+                RecapChapter.ARTIST -> r.artistSongs.firstOrNull { it.key != top[0].key }?.let { current = it }
+                RecapChapter.HOSTAGE -> r.hostage?.song?.let { current = it }
+                RecapChapter.SONG -> current = top[0]
+                else -> Unit
+            }
+        }
+        return current
     }
 
     fun partOfDay(hour: Int): PartOfDay = when (hour) {

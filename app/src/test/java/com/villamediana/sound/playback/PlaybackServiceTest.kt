@@ -183,6 +183,30 @@ class PlaybackServiceTest {
         idleUntil { player.playbackState == Player.STATE_ENDED }
     }
 
+    // ------------------------------------------------------------------ a song turned into a radio
+
+    @Test fun theSongPlayingGoesOnAsARadioWithoutStopping() {
+        start()
+        play(tracks.take(5).map { it.id }, 1)
+        idleUntil { player.playbackState == Player.STATE_READY }
+        player.seekTo(1, 5_000)
+        idle(50)
+        send(
+            SessionProtocol.RADIO_HERE,
+            Bundle().apply { SessionProtocol.putSource(this, PlaySource(PlaySource.Type.RADIO, "Rádio de ${tracks[1].title}", tracks[1].id.toString())) },
+        )
+        // The same song, where it was; the rest of the list is gone, only the app's picks may follow.
+        assertEquals(tracks[1].id, currentId())
+        assertTrue(player.currentPosition >= 5_000)
+        assertTrue(player.playWhenReady)
+        assertEquals(tracks[0].id, player.getMediaItemAt(0).mediaId.toLong())
+        (player.currentMediaItemIndex + 1 until player.mediaItemCount).forEach { assertTrue(MediaItems.isSuggested(player.getMediaItemAt(it))) }
+        val source = PlaybackService::class.java.getDeclaredField("source").apply { isAccessible = true }.get(service.get()) as PlaySource?
+        assertEquals(PlaySource.Type.RADIO, source?.type)
+        assertTrue(MoodQueue.isLiveRadio(source))
+        assertEquals(true, PlaybackService::class.java.getDeclaredField("smart").apply { isAccessible = true }.get(service.get()))
+    }
+
     // ------------------------------------------------------------------ after the end
 
     @Test fun songsAddedAfterTheQueueEndedAreWhatPlayGoesTo() {

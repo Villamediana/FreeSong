@@ -29,6 +29,18 @@ data class RecapCover(val cover: String?, val seed: String)
 
 data class RecapArtist(val name: String, val cover: String?, val plays: Int, val listenedMs: Long)
 
+/** One side of the year's contradiction: a genre, its share of the plays whose genre is known, a song of it. */
+data class RecapGenreSide(val genre: String, val share: Float, val song: RecapSong?)
+
+/** The two genres heard that sit furthest apart. */
+data class RecapContrast(val a: RecapGenreSide, val b: RecapGenreSide)
+
+/** A country the year's music came from: its code ("BR"), the time heard, its most heard artists. */
+data class RecapCountry(val code: String, val listenedMs: Long, val artists: List<String>)
+
+/** The song played the most times in a single day (never the song of the year: that one is the finale). */
+data class RecapHostage(val song: RecapSong, val dayPlays: Int, val day: LocalDate)
+
 data class Recap(
     /** The year it sums up. */
     val year: Int,
@@ -61,6 +73,12 @@ data class Recap(
     val covers: List<RecapCover> = emptyList(),
     /** The top artist's most played songs (up to two), most played first: their chapter's music. */
     val artistSongs: List<RecapSong> = emptyList(),
+    /** The two genres furthest apart that both had a real place in the year. */
+    val contrast: RecapContrast? = null,
+    /** The countries the music came from, most heard first (only artists whose country is known). */
+    val countries: List<RecapCountry> = emptyList(),
+    /** The song repeated the most in one day. */
+    val hostage: RecapHostage? = null,
 ) {
     val empty: Boolean get() = listenedMs <= 0L
 }
@@ -141,6 +159,8 @@ object Recaps {
     private class Acc(var title: String, var artist: String, var cover: String?, var track: Track?, var remote: RemoteTrack?) {
         var plays = 0
         var listened = 0L
+        /** Plays (not skipped) per day. */
+        val days = HashMap<LocalDate, Int>()
     }
 
     private class ArtistAcc {
@@ -161,11 +181,14 @@ object Recaps {
         zone: ZoneId = ZoneId.systemDefault(),
         /** The time it sums up: [year] by default (the profile's stats sum up all time). */
         span: LongRange = span(year, zone),
+        /** The genre of an artist streamed (the library's songs carry their own), when known. */
+        genreOf: (artist: String) -> String? = { null },
+        /** The country of an artist ("BR"), when known. */
+        countryOf: (artist: String) -> String? = { null },
     ): Recap {
         val songs = LinkedHashMap<String, Acc>()
         val hours = LongArray(24)
         val days = HashMap<DayOfWeek, Long>()
-        val genres = HashMap<String, Int>()
         val months = LongArray(12)
         val heardOn = HashSet<LocalDate>()
         val perDay = HashMap<LocalDate, Long>()
@@ -209,7 +232,7 @@ object Recaps {
             if (!e.skipped) {
                 acc.plays++
                 plays++
-                t.genre?.trim()?.takeIf { it.isNotEmpty() }?.let { genres.merge(it, 1, Int::plus) }
+                acc.days.merge(Instant.ofEpochMilli(e.playedAt).atZone(zone).toLocalDate(), 1, Int::plus)
             }
         }
         for (p in online) {
@@ -237,6 +260,7 @@ object Recaps {
             if (!p.skipped) {
                 acc.plays++
                 plays++
+                acc.days.merge(Instant.ofEpochMilli(p.playedAt).atZone(zone).toLocalDate(), 1, Int::plus)
             }
         }
 
@@ -273,12 +297,36 @@ object Recaps {
             .sortedWith(compareByDescending<ArtistAcc> { it.listened }.thenByDescending { it.plays })
             .take(TOP)
             .map { RecapArtist(it.name, it.cover, it.plays, it.listened) }
+        // A song's genre: its own (library songs), else its artist's. Counted by plays.
+        val genreOfSong = HashMap<String, String>()
+        val genres = HashMap<String, Int>()
+        for ((key, a) in songs) {
+            if (a.plays <= 0) continue
+            val g = a.track?.genre?.trim()?.takeIf { it.isNotEmpty() } ?: genreOf(a.artist)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+            genreOfSong[key] = g
+            genres.merge(g, a.plays, Int::plus)
+        }
         val crowned = topArtists.firstOrNull()?.let { artistKey(it.name) }
         val artistSongs = if (crowned == null) emptyList() else byPlays.asSequence()
             .filter { artistKey(creditedArtist(it.value.artist)) == crowned }
             .take(2)
             .map { (key, a) -> song(key, a) }
             .toList()
+
+        val crownKey = ranked.firstOrNull()?.key
+        // Never the song of the year as a side's song: it is kept for the end.
+        val contrast = contrast(byPlays.map { it.key to it.value.plays }, genreOfSong) { key -> if (key == crownKey) null else songs[key]?.let { song(key, it) } }
+        val countries = artists.values.filter { it.plays > 0 }
+            .mapNotNull { a -> countryOf(a.name)?.takeIf { it.length == 2 }?.let { it.uppercase() to a } }
+            .groupBy({ it.first }, { it.second })
+            .map { (code, list) -> RecapCountry(code, list.sumOf { it.listened }, list.sortedByDescending { it.listened }.take(2).map { it.name }) }
+            .sortedByDescending { it.listenedMs }
+        val hostage = songs.entries.asSequence()
+            .filter { it.key != crownKey && it.value.days.isNotEmpty() }
+            .map { (key, a) -> Triple(key, a, a.days.entries.maxWith(compareBy<Map.Entry<LocalDate, Int>> { it.value }.thenBy { it.key })) }
+            .filter { it.third.value >= HOSTAGE_MIN }
+            .maxWithOrNull(compareBy<Triple<String, Acc, Map.Entry<LocalDate, Int>>> { it.third.value }.thenBy { it.second.plays })
+            ?.let { (key, a, day) -> RecapHostage(song(key, a), day.value, day.key) }
 
         return Recap(
             year = year,
@@ -302,8 +350,82 @@ object Recaps {
             topDayHours = topDay?.let { dayHours[it.key]?.toList() } ?: emptyList(),
             covers = covers,
             artistSongs = artistSongs,
+            contrast = contrast,
+            countries = countries,
+            hostage = hostage,
         )
     }
+
+    /** A song must have played this many times in one day to have "kidnapped" the listener. */
+    const val HOSTAGE_MIN = 3
+
+    /** A genre family needs this share of the plays (and [CONTRAST_MIN_PLAYS]) to stand in the contradiction. */
+    const val CONTRAST_MIN_SHARE = 0.06f
+    const val CONTRAST_MIN_PLAYS = 3
+
+    /**
+     * The two genre families furthest apart ([familyDistance], at least two steps: never neighbours)
+     * that both had a real place in the year ([songs]: key → plays, most played first), each told by
+     * its most played genre and song. Ties go to the pair both sides of which were heard most.
+     */
+    internal fun contrast(songs: List<Pair<String, Int>>, genreOf: Map<String, String>, song: (String) -> RecapSong?): RecapContrast? {
+        val families = HashMap<com.villamediana.sound.smart.GenreFamily, MutableMap<String, Int>>()
+        val firstSong = HashMap<com.villamediana.sound.smart.GenreFamily, MutableList<String>>()
+        var known = 0
+        for ((key, plays) in songs) {
+            val g = genreOf[key] ?: continue
+            val f = com.villamediana.sound.smart.Genres.family(g) ?: continue
+            families.getOrPut(f) { HashMap() }.merge(g, plays, Int::plus)
+            firstSong.getOrPut(f) { mutableListOf() } += key
+            known += plays
+        }
+        if (known == 0) return null
+        val playsOf = families.mapValues { it.value.values.sum() }
+        val strong = playsOf.filter { (_, n) -> n >= CONTRAST_MIN_PLAYS && n.toFloat() / known >= CONTRAST_MIN_SHARE }.keys.toList()
+        var best: Triple<com.villamediana.sound.smart.GenreFamily, com.villamediana.sound.smart.GenreFamily, Int>? = null
+        var bestScore = Int.MIN_VALUE to Int.MIN_VALUE
+        for (i in strong.indices) for (j in i + 1 until strong.size) {
+            val d = familyDistance(strong[i], strong[j])
+            if (d < 2) continue
+            val score = d to minOf(playsOf.getValue(strong[i]), playsOf.getValue(strong[j]))
+            if (score.first > bestScore.first || (score.first == bestScore.first && score.second > bestScore.second)) {
+                bestScore = score
+                best = Triple(strong[i], strong[j], d)
+            }
+        }
+        val (fa, fb) = best ?: return null
+        fun side(f: com.villamediana.sound.smart.GenreFamily): RecapGenreSide {
+            val genre = families.getValue(f).maxBy { it.value }.key
+            // Its own song: the most played one of the family (several, in case the first is kept for later).
+            val keys = firstSong.getValue(f)
+            return RecapGenreSide(genre, playsOf.getValue(f).toFloat() / known, keys.firstNotNullOfOrNull { k -> song(k)?.takeIf { genreOf[k] != null } })
+        }
+        // The most heard one first.
+        val (a, b) = if (playsOf.getValue(fa) >= playsOf.getValue(fb)) fa to fb else fb to fa
+        val sa = side(a)
+        val sb = side(b)
+        return RecapContrast(sa, sb)
+    }
+
+    /** Steps between two families across their neighbourhoods ([com.villamediana.sound.smart.Genres.neighboursOf]); 6 when unconnected. */
+    internal fun familyDistance(a: com.villamediana.sound.smart.GenreFamily, b: com.villamediana.sound.smart.GenreFamily): Int {
+        if (a == b) return 0
+        val seen = hashSetOf(a)
+        var frontier = listOf(a)
+        var steps = 0
+        while (frontier.isNotEmpty()) {
+            steps++
+            val next = ArrayList<com.villamediana.sound.smart.GenreFamily>()
+            for (f in frontier) for (n in com.villamediana.sound.smart.Genres.neighboursOf(f)) {
+                if (n == b) return steps
+                if (seen.add(n)) next += n
+            }
+            frontier = next
+        }
+        return 6
+    }
+
+
 
     /** The most consecutive days in [days]. */
     internal fun longestRun(days: Set<LocalDate>): Int {

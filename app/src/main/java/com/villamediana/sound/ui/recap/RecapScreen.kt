@@ -88,10 +88,21 @@ class RecapViewModel(val year: Int) : ViewModel() {
 
     private val graph = SoundApplication.graph
 
+    /**
+     * The year, with what is known of its artists (genres, countries: [com.villamediana.sound.stats.RecapFacts]).
+     * Nothing until what was learned before is loaded: the story is told from its first version.
+     */
     val recap: StateFlow<Recap?> = run {
         val since = Recaps.span(year).first
-        combine(graph.library.playEventsSince(since), graph.library.tracks, graph.library.onlinePlaysSince(since)) { events, tracks, online ->
-            Recaps.build(year, events, tracks.associateBy { it.id }, online)
+        val facts = graph.recapFacts
+        facts.warm(year)
+        val plays = combine(graph.library.playEventsSince(since), graph.library.tracks, graph.library.onlinePlaysSince(since)) { events, tracks, online ->
+            Triple(events, tracks.associateBy { it.id }, online)
+        }
+        combine(plays, facts.genres, facts.countries, facts.loaded) { (events, tracks, online), genres, countries, loaded ->
+            if (!loaded) return@combine null
+            val key = com.villamediana.sound.stats.RecapFacts::key
+            Recaps.build(year, events, tracks, online, genreOf = { genres[key(it)] }, countryOf = { countries[key(it)] })
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -110,9 +121,10 @@ class RecapViewModel(val year: Int) : ViewModel() {
     private class Before(val queue: List<com.villamediana.sound.data.db.Track>, val index: Int, val source: PlaySource?, val positionMs: Long, val smart: Boolean, val playing: Boolean)
 
     /**
-     * Leaving the story takes its songs along, softly: they fade out, then what was on before comes
-     * back where it was (fading in if it was playing), or the player empties when nothing was.
-     * Untouched when the listener put something else on meanwhile.
+     * Leaving the story: when nothing was playing before it, its song keeps playing and goes on as
+     * that song's radio (the listener stops it if they want). When something was, the story's songs
+     * fade out and that comes back where it was. Untouched when the listener put something else on
+     * meanwhile.
      */
     fun leave() {
         if (playing == null) return
@@ -129,6 +141,12 @@ class RecapViewModel(val year: Int) : ViewModel() {
             return
         }
         val wasPlaying = player.state.value.isPlaying
+        val song = player.state.value.current
+        if (wasPlaying && !wasSwitching && (b == null || !b.playing) && song != null) {
+            val title = graph.appContext.getString(R.string.playback_source_radio, song.title)
+            player.radioHere(PlaySource(PlaySource.Type.RADIO, title, song.videoId ?: song.id.toString()))
+            return
+        }
         graph.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
             if (wasPlaying) {
                 player.fadeOut(LEAVE_FADE_MS)
@@ -199,7 +217,10 @@ class RecapViewModel(val year: Int) : ViewModel() {
 @Composable
 fun RecapScreen(year: Int, soundtrack: Boolean = true, auto: Boolean = true, story: StoryState = remember { StoryState() }) {
     val vm: RecapViewModel = viewModel(key = "recap:$year") { RecapViewModel(year) }
-    val recap by vm.recap.collectAsStateWithLifecycle()
+    val live by vm.recap.collectAsStateWithLifecycle()
+    // Told as it was when it opened: the numbers move while its songs play, the chapters don't.
+    var recap by remember { mutableStateOf<Recap?>(null) }
+    if (recap == null && live != null) recap = live
     val nav = navigator()
     val title = stringResource(R.string.recap_title_year, year)
     var soundOn by rememberSaveable { mutableStateOf(true) }
@@ -219,7 +240,11 @@ fun RecapScreen(year: Int, soundtrack: Boolean = true, auto: Boolean = true, sto
     var clip: androidx.media3.common.Player? = null
     if (soundtrack && !r.empty) {
         val chapters = remember(r) { RecapStoryPlan.chapters(r) }
-        val song = RecapStoryPlan.soundtrack(r, chapters, story.index)
+        // The contradiction changes song midway: only that moment is watched, not every frame.
+        val second by remember(chapters) {
+            androidx.compose.runtime.derivedStateOf { chapters.getOrNull(story.index) == RecapChapter.CONTRAST && story.t >= RecapStoryPlan.CONTRAST_SWITCH }
+        }
+        val song = RecapStoryPlan.soundtrack(r, chapters, story.index, if (second) RecapStoryPlan.CONTRAST_SWITCH else 0f)
         val crown = chapters.getOrNull(story.index) == RecapChapter.SONG
         LaunchedEffect(song, soundOn) { vm.soundtrack(r, song, soundOn, title) }
         // The song of the year's clip behind its reveal (silent, a loop), when it has one.

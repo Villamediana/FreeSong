@@ -59,9 +59,12 @@ internal object SessionProtocol {
 
     /** Fades what plays out over [ARG_FADE_MS] (the retrospective changing songs); the next Play brings the volume back. */
     const val FADE_OUT = "sound.FADE_OUT"
+
+    /** The song playing becomes the start of a radio (the source in the args): what came after it leaves, songs like it come. */
+    const val RADIO_HERE = "sound.RADIO_HERE"
     const val ARG_FADE_MS = "fade_ms"
 
-    val appCommands = listOf(PLAY, QUEUE_ADD, QUEUE_MOVE, QUEUE_REMOVE, QUEUE_SETTLED, SLEEP, RESTORE, SET_SHUFFLE, PREFETCH, SEEK_BLEND, TRANSPOSE, FADE_OUT)
+    val appCommands = listOf(PLAY, QUEUE_ADD, QUEUE_MOVE, QUEUE_REMOVE, QUEUE_SETTLED, SLEEP, RESTORE, SET_SHUFFLE, PREFETCH, SEEK_BLEND, TRANSPOSE, FADE_OUT, RADIO_HERE)
 
     fun command(action: String) = SessionCommand(action, Bundle.EMPTY)
 

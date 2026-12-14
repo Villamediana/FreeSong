@@ -50,6 +50,13 @@ class ArtistGenres(
         load().filterValues { it.genre.isNotBlank() }.mapValues { it.value.genre }
     }
 
+    /** How many of [artists] (key → name) were never asked, or long ago. */
+    suspend fun missing(artists: List<Pair<String, String>>): Int = lock.withLock {
+        val now = clock()
+        val map = load()
+        artists.count { (key, _) -> map[key]?.let { now - it.at > KEEP_MS } ?: true }
+    }
+
     /**
      * Looks up up to [max] of [artists] (key → name as written, most listened first) not known yet
      * or expired. True when something new was learned.

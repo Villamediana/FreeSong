@@ -77,11 +77,14 @@
     <string name="recap_sound_on">Sound on</string>
     <string name="recap_sound_off">Sound off</string>
     <string name="recap_close">Close</string>
-    <string name="recap_share">Share this part</string>
+    <string name="recap_share">Just this part</string>
+    <string name="recap_share_this_hint">A video of this moment</string>
+    <string name="recap_share_whole">The whole recap</string>
+    <string name="recap_share_whole_hint">One video, start to finish (%1$s)</string>
     <string name="recap_share_all">Share</string>
     <string name="recap_share_text">My %1$d recap on FreeSong 🎧</string>
     <string name="recap_share_failed">Couldn\'t make the video right now</string>
-    <string name="recap_film_recording">Recording the video…</string>
+    <string name="recap_film_recording">Getting the video ready…</string>
     <string name="recap_film_cancel">Cancel</string>
     <plurals name="recap_first_again">
         <item quantity="one">and it came back %d more time</item>
@@ -91,4 +94,21 @@
     <string name="recap_entry_cta">Watch now</string>
     <string name="recap_thanks">Thanks for being\nwith us in %1$d</string>
     <string name="recap_thanks_next">Here\'s to even more music in %1$d.</string>
+    <!-- Capítulos novos: contradição, passaporte, sequestro -->
+    <string name="recap_contrast_label">Your biggest contradiction</string>
+    <string name="recap_contrast_share">%1$d%% of what you heard</string>
+    <string name="recap_contrast_line">From %1$s to %2$s, no apologies.</string>
+    <string name="recap_passport_label">Your music passport</string>
+    <string name="recap_passport_title">Fasten your seatbelts</string>
+    <plurals name="recap_passport_countries">
+        <item quantity="one">%d country</item>
+        <item quantity="other">%d countries</item>
+    </plurals>
+    <string name="recap_passport_line">Without leaving home, your music went around the world.</string>
+    <string name="recap_hostage_label">The song that kidnapped you</string>
+    <plurals name="recap_hostage_times">
+        <item quantity="one">%d time in a single day</item>
+        <item quantity="other">%d times in a single day</item>
+    </plurals>
+    <string name="recap_hostage_line">It just wouldn\'t let you go.</string>
 </resources>

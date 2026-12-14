@@ -25,6 +25,7 @@ internal class StoryFilm private constructor(
     val height: Int,
     private val sourceWidth: Int,
     private val sourceHeight: Int,
+    private val paced: Boolean,
 ) {
     @Volatile private var failure: Throwable? = null
     @Volatile private var cancelled = false
@@ -112,9 +113,14 @@ internal class StoryFilm private constructor(
                         val buffer = codec.getOutputBuffer(i)
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                         if (!config && info.size > 0 && muxing && buffer != null) {
-                            // The film starts at zero, whatever the clock said.
-                            if (firstUs < 0) firstUs = info.presentationTimeUs
-                            info.presentationTimeUs = (info.presentationTimeUs - firstUs).coerceAtLeast(0)
+                            if (paced) {
+                                // Drawn faster than it plays: each frame takes its place in the film.
+                                info.presentationTimeUs = samples * 1_000_000L / FPS
+                            } else {
+                                // The film starts at zero, whatever the clock said.
+                                if (firstUs < 0) firstUs = info.presentationTimeUs
+                                info.presentationTimeUs = (info.presentationTimeUs - firstUs).coerceAtLeast(0)
+                            }
                             buffer.position(info.offset)
                             buffer.limit(info.offset + info.size)
                             muxer.writeSampleData(track, buffer, info)
@@ -142,8 +148,10 @@ internal class StoryFilm private constructor(
         /**
          * Starts a film of a story drawn at [sourceWidth]×[sourceHeight] pixels, into [file]. Null
          * when this phone can't (no encoder for the size, no hardware canvas): the picture goes instead.
+         * [long] (the whole story, a minute and a half) films lighter, so the file stays easy to send.
+         * [paced]: every frame drawn is one frame of the film ([FPS] a second), however fast they come.
          */
-        fun start(file: File, sourceWidth: Int, sourceHeight: Int): StoryFilm? {
+        fun start(file: File, sourceWidth: Int, sourceHeight: Int, long: Boolean = false, paced: Boolean = false): StoryFilm? {
             if (sourceWidth <= 0 || sourceHeight <= 0) return null
             var codec: MediaCodec? = null
             var surface: Surface? = null
@@ -156,16 +164,18 @@ internal class StoryFilm private constructor(
                 }
                 val format = MediaFormat.createVideoFormat(MIME, w, h).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                    setInteger(MediaFormat.KEY_BIT_RATE, bitRate(w, h))
+                    setInteger(MediaFormat.KEY_BIT_RATE, if (long) (bitRate(w, h) / 2).coerceAtLeast(2_500_000) else bitRate(w, h))
                     setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    // Frames come out in the order they went in (a paced film times them by that order).
+                    setInteger("max-bframes", 0)
                 }
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 surface = codec.createInputSurface()
                 codec.start()
                 file.parentFile?.mkdirs()
                 val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                StoryFilm(file, codec, surface, muxer, w, h, sourceWidth, sourceHeight)
+                StoryFilm(file, codec, surface, muxer, w, h, sourceWidth, sourceHeight, paced)
             } catch (e: Throwable) {
                 android.util.Log.w(TAG, "no film on this phone", e)
                 runCatching { codec?.release() }
