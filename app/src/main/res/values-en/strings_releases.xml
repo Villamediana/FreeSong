@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_releases">New releases</string>
+    <string name="releases_notif_song">New song from %1$s</string>
+    <string name="releases_notif_album">New album from %1$s</string>
+    <string name="releases_notif_many_title">New releases from your artists</string>
+    <string name="releases_notif_more">and %1$d more</string>
+    <string name="settings_releases">New releases from your artists</string>
+    <string name="settings_releases_sub">Tells you when the artists you play most release a song or album.</string>
+</resources>

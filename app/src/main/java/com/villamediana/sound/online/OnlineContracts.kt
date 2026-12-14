@@ -119,6 +119,13 @@ interface YouTubeSource {
     /** Loads every track of an album/playlist (or an artist's songs), following pages up to [limit]. */
     suspend fun collection(url: String, kind: CollectionKind, limit: Int = 500): CollectionDetail
 
+    /**
+     * The releases (albums, singles, EPs) shown on the artist page at [url], newest first in each
+     * shelf: what "Lançamentos" compares day to day. Lighter than [collection] (one page, no songs).
+     */
+    suspend fun artistReleases(url: String): List<RemoteCollection> =
+        collection(url, CollectionKind.ARTIST, 1).related.filter { it.kind == CollectionKind.ALBUM }
+
     /** Picks the audio-only stream to download for [videoId] according to the quality setting. */
     suspend fun audioStream(videoId: String, quality: com.villamediana.sound.data.AudioQuality): AudioStream
 

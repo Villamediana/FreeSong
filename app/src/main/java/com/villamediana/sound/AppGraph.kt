@@ -193,6 +193,24 @@ class AppGraph(context: Context) {
         com.villamediana.sound.discover.ArtistCountries(http, appContext.filesDir.resolve("artist-countries-wikidata.json"))
     }
 
+    /**
+     * "Lançamentos": the artists listened to the most, followed by themselves (heard over several
+     * songs or hearted), most loved first.
+     */
+    val newReleases: com.villamediana.sound.discover.NewReleases by lazy {
+        com.villamediana.sound.discover.NewReleases(
+            youTube = youTube,
+            findArtist = { name -> discover.findArtist(name) },
+            favorites = {
+                forYou.profile().artists
+                    .filter { it.evidence >= com.villamediana.sound.discover.NewReleases.MIN_EVIDENCE }
+                    .sortedByDescending { it.affinity }
+                    .map { it.key to it.name }
+            },
+            file = appContext.filesDir.resolve("new-releases.json"),
+        )
+    }
+
     /** The retrospective's artists' genres and countries, learned ahead. */
     val recapFacts: com.villamediana.sound.stats.RecapFacts by lazy {
         com.villamediana.sound.stats.RecapFacts(library, artistGenres, artistCountries, scope)

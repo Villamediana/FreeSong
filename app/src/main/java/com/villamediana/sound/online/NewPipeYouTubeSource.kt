@@ -360,6 +360,17 @@ class NewPipeYouTubeSource(private val http: OkHttpClient) : YouTubeSource {
         )
     }
 
+    override suspend fun artistReleases(url: String): List<RemoteCollection> {
+        val channelId = when (val link = YouTubeLinks.parse(url)) {
+            is YouTubeLink.Channel -> link.channelId
+            is YouTubeLink.ChannelPath -> io("artist") { YoutubeChannelHelper.resolveChannelId(link.path) }
+            else -> throw OnlineException("Not an artist link: $url", kind = OnlineException.Kind.NOT_FOUND)
+        }
+        val page = io("artist releases") { YouTubeMusicParser.artistPage(music.browse(channelId)) }
+            ?: throw OnlineException("Artist page unreadable: $channelId", kind = OnlineException.Kind.UNKNOWN)
+        return page.releaseShelves.flatMap { it.first }.distinctBy { it.url }
+    }
+
     private suspend fun artistCollection(channelId: String, limit: Int): CollectionDetail = withContext(Dispatchers.IO) {
         NewPipeHttp.init(http)
         val page = try {
