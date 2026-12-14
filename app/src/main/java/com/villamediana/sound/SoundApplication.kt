@@ -60,6 +60,8 @@ class SoundApplication : Application(), SingletonImageLoader.Factory {
         }
         // Profile (made by itself), friends, shared songs and the jam; a check an hour with the app closed.
         graph.social.start()
+        // A TV already playing (the app closed while it played) is picked up.
+        graph.tv.start()
         runCatching { com.villamediana.sound.social.SocialWorker.schedule(this) }
         // New versions from GitHub: a check a day in the background (release builds only).
         if (graph.updates.enabled) runCatching { com.villamediana.sound.update.UpdateCheckWorker.schedule(this) }

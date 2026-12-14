@@ -46,6 +46,11 @@
         android:theme="@style/Theme.Sound"
         tools:targetApi="36">
 
+        <!-- Sending to a TV (Chromecast / Google TV): see cast/CastOptions.kt. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="com.villamediana.sound.cast.CastOptionsProvider" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"

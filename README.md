@@ -121,6 +121,7 @@ O app só acessa a internet para o que precisa, sempre por HTTPS:
 | Ler uma playlist pública que você importou | Spotify |
 | Completar capa e dados do álbum | iTunes Search |
 | Perfil, amigos, músicas trocadas, playlists colaborativas e jam; a página dos links compartilhados | Servidor do FreeSong (`freesong.simplyonegoal.com`, código em [`relay/`](relay/)) |
+| Mandar pra TV (Chromecast / Google TV) | A TV na sua rede de casa (Google Cast); o celular entrega as músicas só pra ela, com um endereço secreto, enquanto ela toca |
 | Procurar e baixar versão nova do app | GitHub (Releases deste repositório) |
 
 ## Para desenvolvedores

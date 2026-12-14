@@ -21,6 +21,8 @@ coroutines = "1.11.0"
 serialization = "1.12.0"
 newpipe-extractor = "v0.27.1"
 code-scanner = "16.1.0"
+cast-framework = "23.0.0"
+mediarouter = "1.9.0"
 junit = "4.13.2"
 robolectric = "4.17"
 androidx-test-core = "1.7.0"
@@ -68,6 +70,8 @@ serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-jso
 newpipe-extractor = { module = "com.github.TeamNewPipe:NewPipeExtractor", version.ref = "newpipe-extractor" }
 # Google's code scanner (the computer's QR code): the camera UI comes from Play services, no camera permission here.
 code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "code-scanner" }
+cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "cast-framework" }
+mediarouter = { module = "androidx.mediarouter:mediarouter", version.ref = "mediarouter" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core-ktx", version.ref = "androidx-test-core" }
