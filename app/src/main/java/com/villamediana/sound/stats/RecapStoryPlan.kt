@@ -63,6 +63,28 @@ object RecapStoryPlan {
     }
 
     /**
+     * The story as it opened ([shown]) with what was learned while it played ([live]): the genre, the
+     * contradiction and the passport come from what is asked online about the artists and can arrive
+     * after the story opened. Each enters only if its chapter still lies ahead of the one on screen
+     * ([index]): nothing appears behind the listener, and the chapter on screen stays where it is.
+     * Everything else stays as it opened. [shown] itself when nothing new can enter.
+     */
+    fun withLate(shown: Recap, live: Recap, index: Int): Recap {
+        var r = shown
+        fun ahead(next: Recap, chapter: RecapChapter) = chapters(next).indexOf(chapter) > index
+        if (r.topGenre == null && live.topGenre != null) {
+            r.copy(topGenre = live.topGenre).takeIf { ahead(it, RecapChapter.GENRE) }?.let { r = it }
+        }
+        if (r.contrast == null && live.contrast != null) {
+            r.copy(contrast = live.contrast).takeIf { ahead(it, RecapChapter.CONTRAST) }?.let { r = it }
+        }
+        if (r.countries.size < PASSPORT_MIN && live.countries.size >= PASSPORT_MIN) {
+            r.copy(countries = live.countries).takeIf { ahead(it, RecapChapter.PASSPORT) }?.let { r = it }
+        }
+        return r
+    }
+
+    /**
      * The song behind the story at chapter [index], [t] seconds in, changing as it goes: the #2 opens
      * (and keeps playing through the first chapters); the contradiction plays a bit of each side's
      * song (the second one stays on through the passport); the top artist's chapter brings their

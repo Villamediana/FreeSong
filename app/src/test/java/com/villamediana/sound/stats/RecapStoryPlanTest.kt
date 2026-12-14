@@ -2,6 +2,7 @@ package com.villamediana.sound.stats
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 /** The story's order, what enters it, and which song plays behind each chapter. */
@@ -126,5 +127,40 @@ class RecapStoryPlanTest {
         assertEquals(PartOfDay.NIGHT, RecapStoryPlan.partOfDay(23))
         assertEquals(6, RecapStoryPlan.peakMonth(full.copy(months = List(12) { if (it == 6) 9L else 1L })))
         assertNull(RecapStoryPlan.peakMonth(full.copy(months = List(12) { 0L })))
+    }
+
+    @Test
+    fun thePassportLearnedWhileTheStoryPlaysStillEntersIfItsChapterIsAhead() {
+        val opened = full.copy(topGenre = null, contrast = null, countries = emptyList())
+        val before = RecapStoryPlan.chapters(opened)
+        // Learned online while the intro played: the genre, the contradiction and the passport all come in.
+        val late = RecapStoryPlan.withLate(opened, full, index = 0)
+        assertEquals(RecapStoryPlan.chapters(full), RecapStoryPlan.chapters(late))
+        // Everything else stays as it opened (the numbers don't move under the listener).
+        val moved = full.copy(plays = 999, topSongs = full.topSongs.reversed())
+        assertEquals(opened.plays, RecapStoryPlan.withLate(opened, moved, index = 0).plays)
+        assertEquals(opened.topSongs, RecapStoryPlan.withLate(opened, moved, index = 0).topSongs)
+        // The chapter on screen keeps its place: what enters goes after it.
+        val at = before.indexOf(RecapChapter.ARTIST) - 1
+        val now = RecapStoryPlan.chapters(RecapStoryPlan.withLate(opened, full, at))
+        assertEquals(before[at], now[at])
+    }
+
+    @Test
+    fun aChapterThatArrivesAfterItsPlaceWasPassedDoesNotAppearBehindTheListener() {
+        val opened = full.copy(countries = emptyList())
+        val chapters = RecapStoryPlan.chapters(opened)
+        // Already on the top artist (the passport would come before it): the story stays as it is.
+        val atArtist = chapters.indexOf(RecapChapter.ARTIST)
+        assertSame(opened, RecapStoryPlan.withLate(opened, full, atArtist))
+        // Still on the contradiction (the passport comes right after it): it enters.
+        val atContrast = chapters.indexOf(RecapChapter.CONTRAST)
+        val late = RecapStoryPlan.chapters(RecapStoryPlan.withLate(opened, full, atContrast))
+        assertEquals(RecapChapter.PASSPORT, late[atContrast + 1])
+        // One country alone is no trip, learned late or not.
+        val one = full.copy(countries = full.countries.take(1))
+        assertSame(opened, RecapStoryPlan.withLate(opened, one, 0))
+        // Nothing new: the very same story.
+        assertSame(full, RecapStoryPlan.withLate(full, full, 0))
     }
 }
